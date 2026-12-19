@@ -21,6 +21,24 @@ func tinyTree() []byte {
 	return append(b, []byte("device-tree\x00")...)
 }
 
+func TestParseDTRejectsTruncatedPropertyPadding(t *testing.T) {
+	b := u32(1)
+	b = append(b, u32(0)...)
+	name := make([]byte, 32)
+	copy(name, "name")
+	b = append(b, name...)
+	const value = "device-tree" // 11 bytes, needs one byte of alignment padding
+	b = append(b, u32(uint32(len(value)))...)
+	b = append(b, value...)
+	if dt, err := parseDT(b); err == nil || dt != nil {
+		t.Fatalf("truncated property padding accepted: %#v, %v", dt, err)
+	}
+	b = append(b, 0)
+	if dt, err := parseDT(b); err != nil || dt == nil {
+		t.Fatalf("valid padded property rejected: %v", err)
+	}
+}
+
 func TestRefreshRegistry(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, registryDir)

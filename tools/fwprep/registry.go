@@ -109,11 +109,12 @@ func parseDT(b []byte) (*dtNode, error) {
 			length := le.Uint32(b[off+32:])
 			placeholder := length&0x80000000 != 0
 			length &= 0x7FFFFFFF
-			if off+36+int(length) > len(b) {
+			padded := (length + 3) &^ 3
+			if off+36+int(padded) > len(b) {
 				return nil, 0, fmt.Errorf("short device tree")
 			}
 			n.props = append(n.props, dtProp{name, b[off+36 : off+36+int(length)], placeholder})
-			off += 36 + int((length+3)&^3)
+			off += 36 + int(padded)
 		}
 		for i := 0; i < nchildren; i++ {
 			c, next, err := node(off)
