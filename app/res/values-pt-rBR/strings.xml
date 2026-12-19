@@ -223,7 +223,7 @@
     <string name="settings_download_connections_many">%1$d conexões</string>
     <string name="settings_device_current">em execução agora</string>
     <string name="settings_device_switch">Mudar para %1$s?</string>
-    <string name="settings_device_switch_detail">Ao trocar de sistema, o atual é desligado; o que está nele permanece. %1$s sem firmware baixa o seu primeiro.</string>
+    <string name="settings_device_switch_detail">%1$s é desligado; o que está nele permanece. Um dispositivo sem firmware baixa o seu primeiro.</string>
     <string name="settings_nav_bar">Barra de navegação do Android</string>
     <string name="settings_nav_bar_on">Mantida visível abaixo da tela, para que um deslize para cima da borda inferior sempre alcance o iOS</string>
     <string name="settings_nav_bar_off">Oculta; um deslize da borda inferior pode trazê-la de volta</string>
