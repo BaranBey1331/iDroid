@@ -37,8 +37,8 @@ def terms(text):
         lines.append(MARKER.sub('', re.sub(r'\s*\*+/\s*$', '', line)).rstrip())
         if in_block and '*/' in line:
             break
-    # The terms without the notices, a notice's lines up to the next blank one: what tells
-    # two sources' terms apart.
+    # The terms without the notices, a notice's lines up to the next blank one or the first
+    # line that carries license terms: what tells two sources' terms apart.
     rest, notice = [], False
     for line in lines:
         notice = bool(HOLDER.match(line)) or (
