@@ -18,6 +18,7 @@ ARM64 = 0x0100000C
 MH_MAGIC_64 = 0xFEEDFACF
 MH_EXECUTE = 2
 FAT_MAGIC = 0xCAFEBABE
+FAT_MAGIC_64 = 0xCAFEBABF
 LC_ENCRYPTION_INFO = 0x21
 LC_ENCRYPTION_INFO_64 = 0x2C
 
@@ -114,16 +115,22 @@ def check_slice(stream, offset, size):
 def check_executable(stream, size):
     # Match the thin and universal formats handled by idroid-installd.
     magic, count = struct.unpack(">II", read_at(stream, 0, 8, size))
-    if magic != FAT_MAGIC:
+    if magic not in (FAT_MAGIC, FAT_MAGIC_64):
         check_slice(stream, 0, size)
         return
-    if count > (size - 8) // 20 or count > 4096:
+    entry_size = 32 if magic == FAT_MAGIC_64 else 20
+    if count > (size - 8) // entry_size or count > 4096:
         fail("invalid universal binary architecture table")
     slices = []
     for i in range(count):
-        cpu, _, start, length, _ = struct.unpack(">5I", read_at(stream, 8 + i * 20, 20, size))
+        if magic == FAT_MAGIC_64:
+            cpu, _, start, length, _, _ = struct.unpack(">IIQQII",
+                    read_at(stream, 8 + i * entry_size, entry_size, size))
+        else:
+            cpu, _, start, length, _ = struct.unpack(">5I",
+                    read_at(stream, 8 + i * entry_size, entry_size, size))
         if cpu == ARM64:
-            if start < 8 + count * 20 or start + length > size:
+            if start < 8 + count * entry_size or start + length > size:
                 fail("invalid arm64 slice range")
             slices.append((start, length))
     if not slices:
