@@ -179,7 +179,7 @@
     <string name="pad_zoom_guest">Usa due dita in iPadOS</string>
     <string name="pad_zoom_panel">Usa due dita per lo zoom dello schermo iPad</string>
     <string name="settings_pad_zoom">Zoom del pannello</string>
-    <string name="settings_pad_zoom_on">Due dita scorrono e spostano lo schermo iPad. Disattiva per dare i pizzichi a iPadOS</string>
+    <string name="settings_pad_zoom_on">Due dita fanno zoom e spostano lo schermo iPad. Disattiva per dare i pizzichi a iPadOS</string>
     <string name="settings_pad_zoom_off">Due dita vanno a iPadOS come pizzico. Attiva per zoom e spostamento dello schermo iPad</string>
 
     <string name="local_open">Apri IPSW locale</string>
@@ -223,7 +223,7 @@
     <string name="settings_download_connections_many">%1$d connessioni</string>
     <string name="settings_device_current">in esecuzione ora</string>
     <string name="settings_device_switch">Passare a %1$s?</string>
-    <string name="settings_device_switch_detail">Il passaggio a %1$s spegne il sistema attuale; ciò che contiene resta. Un dispositivo senza firmware scarica prima il proprio.</string>
+    <string name="settings_device_switch_detail">%1$s viene spento; ciò che contiene resta. Un dispositivo senza firmware scarica prima il proprio.</string>
     <string name="settings_nav_bar">Barra di navigazione Android</string>
     <string name="settings_nav_bar_on">Tenuta visibile sotto lo schermo, così un gesto verso l’alto dal bordo inferiore raggiunge sempre iOS</string>
     <string name="settings_nav_bar_off">Nascosta; un gesto dal bordo inferiore può farla ricomparire</string>

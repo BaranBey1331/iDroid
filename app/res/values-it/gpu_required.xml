@@ -8,7 +8,7 @@
     <string name="gpu_required_report">Per segnalare la GPU di questo dispositivo, copia i dettagli qui sotto.</string>
     <string name="gpu_cpu_anyway">Usa comunque il rendering CPU</string>
     <string name="gpu_cpu_title">Usare il rendering CPU?</string>
-    <string name="gpu_cpu_detail">Questo dispositivo non è supportato. Disegnato sul processore invece che sulla GPU, iOS scatta e il frame rate è basso, e alcune schermate e app non vengono disegnate correttamente.\n\nÈ previsto e non è un bug: i problemi di velocità o disegno su questo dispositivo non verranno esaminati.</string>
+    <string name="gpu_cpu_detail">Disegnato sul processore invece che sulla GPU, iOS scatta e il frame rate è basso, e alcune schermate e app non vengono disegnate correttamente.\n\nÈ previsto e non è un bug: i problemi di velocità o disegno su questo dispositivo non verranno esaminati.</string>
     <string name="gpu_cpu_confirm">Usa comunque</string>
     <string name="gpu_cpu_wait">Usa comunque (%1$d)</string>
     <string name="settings_cpu_rendering">Rendering CPU (non supportato)</string>
