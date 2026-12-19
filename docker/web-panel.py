@@ -304,7 +304,13 @@ def parse_content_length(value: str | None) -> int:
     value = value.strip()
     if not value or not value.isascii() or not value.isdigit():
         raise InvalidContentLength("invalid Content-Length")
-    length = int(value)
+    # Bound the digits before int(): Python 3.11+ refuses very long digit strings itself
+    # (ValueError, not our error type), and leading zeros count toward that limit. A body
+    # over MAX_CONTROL_BODY is rejected whatever the remaining digits are.
+    digits = value.lstrip("0") or "0"
+    if len(digits) > len(str(MAX_CONTROL_BODY)):
+        raise ContentTooLarge("control request body too large")
+    length = int(digits)
     if length > MAX_CONTROL_BODY:
         raise ContentTooLarge("control request body too large")
     return length

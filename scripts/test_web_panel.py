@@ -34,6 +34,14 @@ class ContentLength(unittest.TestCase):
         with self.assertRaises(web_panel.ContentTooLarge):
             web_panel.parse_content_length(str(web_panel.MAX_CONTROL_BODY + 1))
 
+    def test_many_digits(self):
+        # Python 3.11+ refuses int() on very long digit strings with a ValueError of its own;
+        # parse_content_length must raise its own errors (and handle zero padding) instead.
+        with self.assertRaises(web_panel.ContentTooLarge):
+            web_panel.parse_content_length("9" * 10000)
+        self.assertEqual(web_panel.parse_content_length("0" * 10000), 0)
+        self.assertEqual(web_panel.parse_content_length("0" * 5000 + "7"), 7)
+
 
 if __name__ == "__main__":
     unittest.main()
