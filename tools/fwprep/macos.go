@@ -32,7 +32,8 @@ func isMacTree(dt *dtNode) bool {
 func macVolumeUUID(bsd string) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte("macos-" + bsd))
-	return fmt.Sprintf("DAC0%08X-0000-4000-8000-000000000001", h.Sum32()%0xFFFFFFFF)
+	sum := h.Sum32()
+	return fmt.Sprintf("DAC0%04X-0000-4000-8000-%012X", sum>>16, sum&0xFFFF)
 }
 
 // buildMacRegistry builds the IOKit registry for an Apple Silicon Mac firmware.
