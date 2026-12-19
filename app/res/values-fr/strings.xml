@@ -130,7 +130,7 @@
 
     <string name="first_boot_title">Le premier démarrage</string>
     <string name="first_boot_body">Le premier démarrage d’iOS construit son registre d’apps et son écran d’accueil. Cela prend <b>environ une minute</b>. Les démarrages suivants sont plus rapides.\n\n• Garde iDroid ouvert et l’écran allumé. Ne le balaye pas hors des apps récentes : cela peut interrompre la configuration.\n• Mieux vaut le brancher : il sollicite fort le processeur.\n• Le geste Retour d’Android depuis le bord gauche est le Retour d’iOS. Les touches de volume sont celles de l’iPhone.</string>
-    <string name="first_boot_body_mac">Le premier démarrage de macOS démarre jusqu’à LoginWindow et construit la session de bureau. Cela prend <b>environ une minute</b>. Les démarrages suivants sont plus rapides.\n\n• Connecte-toi à LoginWindow avec le compte <b>darwin</b> et le mot de passe initial <b>darwin</b>.\n• Le toucher fonctionne directement sur l’écran par défaut. Tire vers le bas (ou appuie sur) la petite languette d’encoche en haut au centre pour ouvrir la barre Mac et basculer en direct entre le toucher natif et le mode <b>Trackpad</b> (un doigt déplace le pointeur, appuie pour cliquer, maintiens une demi-seconde puis fais glisser pour déplacer, deux doigts pour un clic droit ou défiler).\n• Ouvre le clavier Android et les touches de modification Mac depuis la barre supérieure ou le bouton flottant <b>⌨</b> en bas à droite (qui peut être masqué dans les paramètres).\n• Garde iDroid ouvert et l’écran allumé. Mieux vaut le brancher : il sollicite fort le processeur.</string>
+    <string name="first_boot_body_mac">Le premier démarrage de macOS démarre jusqu’à LoginWindow et construit la session de bureau. Cela prend <b>environ une minute</b>. Les démarrages suivants sont plus rapides.\n\n• Connecte-toi à LoginWindow avec le compte <b>darwin</b> et le mot de passe initial <b>darwin</b>.\n• Le toucher fonctionne directement sur l’écran par défaut. Tire vers le bas (ou appuie sur) la petite languette d’encoche en haut au centre pour ouvrir la barre Mac et basculer en direct entre le toucher natif et le mode <b>Pavé tactile</b> (un doigt déplace le pointeur, appuie pour cliquer, maintiens une demi-seconde puis fais glisser pour déplacer, deux doigts pour un clic droit ou défiler).\n• Ouvre le clavier Android et les touches de modification Mac depuis la barre supérieure ou le bouton flottant <b>⌨</b> en bas à droite (qui peut être masqué dans les paramètres).\n• Garde iDroid ouvert et l’écran allumé. Mieux vaut le brancher : il sollicite fort le processeur.</string>
     <string name="first_boot_start">Démarrer iOS</string>
     <string name="first_boot_no_firmware">Le firmware n’est pas encore installé.</string>
 
@@ -292,7 +292,7 @@
     <string name="settings_refresh_auto">Auto</string>
     <string name="settings_refresh_auto_detail">Auto : dessine aussi vite que cet écran se rafraîchit</string>
     <string name="settings_refresh_60">60 Hz</string>
-    <string name="settings_refresh_60_detail">60 Hz : mouvements plus réguliers et moins de batterie</string>
+    <string name="settings_refresh_60_detail">60 Hz : mouvements plus réguliers et consommation de batterie réduite</string>
     <string name="settings_refresh_30">30 Hz (appareils bas de gamme)</string>
     <string name="settings_refresh_30_detail">30 Hz : le moins de travail pour un processeur lent</string>
     <string name="settings_gpu_driver">Pilote GPU</string>
