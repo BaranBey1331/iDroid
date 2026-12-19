@@ -223,7 +223,7 @@
     <string name="settings_download_connections_many">%1$d conexões</string>
     <string name="settings_device_current">em execução agora</string>
     <string name="settings_device_switch">Mudar para %1$s?</string>
-    <string name="settings_device_switch_detail">%1$s está desligado; o que está nele permanece. Um dispositivo sem firmware baixa o seu primeiro.</string>
+    <string name="settings_device_switch_detail">Mudar para %1$s desliga o sistema atual; o que está nele permanece. O destino sem firmware baixa o seu primeiro.</string>
     <string name="settings_nav_bar">Barra de navegação do Android</string>
     <string name="settings_nav_bar_on">Mantida visível abaixo da tela, para que um deslize para cima da borda inferior sempre alcance o iOS</string>
     <string name="settings_nav_bar_off">Oculta; um deslize da borda inferior pode trazê-la de volta</string>
@@ -385,7 +385,7 @@
     <string name="settings_sileo_detail">Baixar e instalar as ferramentas CLI do Procursus, dpkg/apt e o Sileo em /var/jb</string>
     <string name="settings_sileo_confirm">Ativar o Sileo?</string>
     <string name="settings_sileo_enable">Ativar</string>
-    <string name="settings_sileo_warning">Apenas para fins educacionais. O Sileo vem desligado por padrão. O Sileo e o bootstrap do Procursus não fazem parte do iDroid: ativar baixa ambos (cerca de 23 MB) de seus projetos (github.com/Sileo e apt.procurs.us), sob suas próprias licenças, e a próxima inicialização os instala. Reativar usa o ambiente existente sem restaurar pacotes removidos. Instale apenas pacotes confiáveis. Eles podem executar scripts e modificar arquivos do convidado.\n\nA injeção de tweaks exige sua própria chave de ativação e um injetor instalado. Desligar o Sileo mantém os pacotes e ícones instalados.</string>
+    <string name="settings_sileo_warning">Apenas para fins educacionais. O Sileo vem desligado por padrão. O Sileo e o bootstrap do Procursus não fazem parte do iDroid: ativar baixa ambos (cerca de 23 MB) de seus projetos (github.com/Sileo e apt.procurs.us), sob suas próprias licenças, e a próxima inicialização os instala. Reativar usa o ambiente existente sem restaurar pacotes removidos. Instale apenas pacotes confiáveis. Eles podem executar scripts e modificar arquivos do convidado.\n\nA injeção de tweaks exige seu próprio interruptor de ativação e um injetor instalado. Desligar o Sileo mantém os pacotes e ícones instalados.</string>
     <string name="settings_sileo_downloading">Baixando o Sileo e o bootstrap do Procursus… %1$d%%</string>
     <string name="settings_sileo_download_failed">Não foi possível baixar o Sileo e o bootstrap do Procursus. O Sileo continua desligado.\n\n%1$s</string>
     <string name="settings_tweaks">Ativar injeção de tweaks</string>
