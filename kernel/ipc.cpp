@@ -1575,7 +1575,17 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
         d.copy = raw[9];
         d.size = sz;
         if (sz) {
+          if (!vm::range_in_guest(addr, sz)) {
+            m->ndesc = i;
+            destroy_msg(m);
+            return 0x1000000c;  // MACH_SEND_INVALID_MEMORY
+          }
           d.data = static_cast<uint8_t*>(shm::alloc_raw(sz));
+          if (!d.data) {
+            m->ndesc = i;
+            destroy_msg(m);
+            return 0x10000008;  // MACH_SEND_NO_BUFFER
+          }
           memcpy(d.data, reinterpret_cast<void*>(addr), sz);
           if (d.dealloc) {
             if (deallocs) deallocs->add(addr, sz);
@@ -1589,8 +1599,22 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
         memcpy(&cnt, raw + 12, 4);
         d.dealloc = raw[8];
         d.count = cnt;
+        if (cnt && !vm::range_in_guest(addr, uint64_t{cnt} * 4)) {
+          m->ndesc = i;
+          destroy_msg(m);
+          return 0x1000000c;  // MACH_SEND_INVALID_MEMORY
+        }
         d.ports = shm::make<uint32_t>(cnt ? cnt : 1);
         d.rights = shm::make<uint8_t>(cnt ? cnt : 1);
+        if (!d.ports || !d.rights) {
+          if (d.ports) shm::free(d.ports);
+          if (d.rights) shm::free(d.rights);
+          d.ports = nullptr;
+          d.rights = nullptr;
+          m->ndesc = i;
+          destroy_msg(m);
+          return 0x10000008;  // MACH_SEND_NO_BUFFER
+        }
         const uint32_t* nm = reinterpret_cast<const uint32_t*>(addr);
         for (uint32_t k = 0; k < cnt; ++k) {
           if (!copyin(nm[k], raw[10], &d.ports[k], &d.rights[k])) {
@@ -3321,8 +3345,18 @@ uint32_t port_construct(uint64_t options_ptr, uint64_t context, int* kr_out) {
   uint32_t flags = 0;
   uint32_t qlimit = kDefaultQlimit;
   if (options_ptr) {
+    if (!vm::range_in_guest(options_ptr, 4)) {
+      if (kr_out) *kr_out = 1;  // KERN_INVALID_ADDRESS
+      return 0;
+    }
     memcpy(&flags, reinterpret_cast<void*>(options_ptr), 4);
-    if (flags & 0x02 /*MPO_QLIMIT*/) memcpy(&qlimit, reinterpret_cast<void*>(options_ptr + 4), 4);
+    if (flags & 0x02 /*MPO_QLIMIT*/) {
+      if (!vm::range_in_guest(options_ptr, 8)) {
+        if (kr_out) *kr_out = 1;  // KERN_INVALID_ADDRESS
+        return 0;
+      }
+      memcpy(&qlimit, reinterpret_cast<void*>(options_ptr + 4), 4);
+    }
   }
   if ((flags & 0x02) && qlimit > kMaxQlimit) {
     if (kr_out) *kr_out = 18;  // KERN_INVALID_VALUE
@@ -3889,6 +3923,7 @@ int port_request_notification_task(uint32_t task, uint32_t name, int32_t msgid, 
 }
 
 int port_get_attributes(uint32_t name, int32_t flavor, uint64_t info, uint64_t count_ptr) {
+  if (!vm::range_in_guest(count_ptr, 4)) return 1;  // KERN_INVALID_ADDRESS
   IpcHold h;
   Entry* e = entry(name);
   if (!e) return 15;
@@ -3908,7 +3943,8 @@ int port_get_attributes(uint32_t name, int32_t flavor, uint64_t info, uint64_t c
     default: break;
   }
   if (n > cnt) n = cnt;
-  memcpy(reinterpret_cast<void*>(info), out, n * 4);
+  if (n && !vm::range_in_guest(info, uint64_t{n} * 4)) return 1;  // KERN_INVALID_ADDRESS
+  if (n) memcpy(reinterpret_cast<void*>(info), out, n * 4);
   memcpy(reinterpret_cast<void*>(count_ptr), &n, 4);
   return 0;
 }
