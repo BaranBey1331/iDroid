@@ -504,9 +504,29 @@ int clone_entry(char* src, char* dst, bool own, CloneScratch& scratch, int depth
         // (not across these file systems, or not this kernel): by hand
         auto& buf = scratch.data;
         ssize_t r;
-        while ((r = read(in, buf, sizeof buf)) > 0)
-          if (write(out, buf, static_cast<size_t>(r)) != r) { e = d::err(errno); break; }
-        if (r < 0) e = d::err(errno);
+        while (!e) {
+          r = read(in, buf, sizeof buf);
+          if (r < 0) {
+            if (errno == EINTR) continue;
+            e = d::err(errno);
+            break;
+          }
+          if (r == 0) break;
+          size_t off = 0;
+          while (off < static_cast<size_t>(r)) {
+            ssize_t w = write(out, buf + off, static_cast<size_t>(r) - off);
+            if (w < 0) {
+              if (errno == EINTR) continue;
+              e = d::err(errno);
+              break;
+            }
+            if (w == 0) {
+              e = d::EIO_;
+              break;
+            }
+            off += static_cast<size_t>(w);
+          }
+        }
         break;
       }
     }
