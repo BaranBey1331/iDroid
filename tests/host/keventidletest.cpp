@@ -5,6 +5,7 @@
 // while still firing timers, workloop watchdog recovery, and NECP route ticks.
 #include <dirent.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -20,6 +21,7 @@
 #include "../../kernel/darwin.h"
 #include "../../kernel/ipc.h"
 #include "../../kernel/kevent.h"
+#include "../../kernel/vm.h"
 #include "../../kernel/proc.h"
 #include "../../kernel/shm.h"
 #include "../../kernel/signals.h"
@@ -174,6 +176,57 @@ struct DarwinTimespec {
 
 }  // namespace
 
+static idroid::trap::Sys guest_kevent(idroid::trap::Ctx& ctx, int which, const uint64_t* orig) {
+  static uint8_t* arena = nullptr;
+  static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&mu);
+  if (!arena) {
+    constexpr size_t kCap = 65536;
+    const uint64_t hints[] = {idroid::vm::kGuestLo, 0x200000000ull, 0x300000000ull, 0x400000000ull};
+    for (uint64_t hint : hints) {
+      void* p = mmap(reinterpret_cast<void*>(hint), kCap, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      if (p == MAP_FAILED) continue;
+      if (idroid::vm::range_in_guest(reinterpret_cast<uint64_t>(p), kCap)) {
+        arena = static_cast<uint8_t*>(p);
+        break;
+      }
+      munmap(p, kCap);
+    }
+  }
+  uint8_t* base = arena;
+  pthread_mutex_unlock(&mu);
+  if (!base) return idroid::trap::Sys::fail(idroid::darwin::ENOMEM_);
+  const size_t st = (which == 374 || which == 375) ? 72 : (which == 369 ? 48 : 32);
+  uint64_t a[8] = {};
+  memcpy(a, orig, (which == 363 ? 6 : 8) * sizeof(uint64_t));
+  const int nc = static_cast<int>(a[2]), ne = static_cast<int>(a[4]);
+  const uint64_t orig_ev = a[3];
+  const uint64_t orig_to = which == 363 ? a[5] : which == 369 ? a[6] : 0;
+  size_t off = 0;
+  if (nc > 0 && a[1]) {
+    memcpy(base + off, reinterpret_cast<const void*>(a[1]), static_cast<size_t>(nc) * st);
+    a[1] = reinterpret_cast<uint64_t>(base + off);
+    off += static_cast<size_t>(nc) * st;
+  }
+  uint8_t* gev = nullptr;
+  if (ne > 0 && a[3]) {
+    gev = base + off;
+    a[3] = reinterpret_cast<uint64_t>(gev);
+    off += static_cast<size_t>(ne) * st;
+  }
+  if (orig_to) {
+    memcpy(base + off, reinterpret_cast<const void*>(orig_to), 16);
+    if (which == 363) a[5] = reinterpret_cast<uint64_t>(base + off);
+    else a[6] = reinterpret_cast<uint64_t>(base + off);
+  }
+  idroid::trap::Sys r = idroid::kevent::kevent(ctx, which, a);
+  if (gev && orig_ev && !r.err && r.v0 > 0) {
+    memcpy(reinterpret_cast<void*>(orig_ev), gev, static_cast<size_t>(r.v0) * st);
+  }
+  return r;
+}
+
 int main() {
   using namespace idroid;
   // 1. Start kevent threads with no timers, workloops, or NECP watch.
@@ -200,7 +253,7 @@ int main() {
   trap::Ctx ctx{};
   uint64_t args[8] = {kq, reinterpret_cast<uint64_t>(&ch), 1, reinterpret_cast<uint64_t>(&out), 1, 0,
                       reinterpret_cast<uint64_t>(&to), 0};
-  auto ev_res = kevent::kevent(ctx, 369, args);
+  auto ev_res = guest_kevent(ctx, 369, args);
   check(ev_res.err == 0 && ev_res.v0 == 1 && out.ident == 42, "one-shot EVFILT_TIMER wakes sleeping timer_main");
 
   // Confirm helper threads return to zero wakeups once the one-shot timer has fired.
@@ -215,21 +268,21 @@ int main() {
   // timer_main awake. Enabling it must also restart future deliveries.
   ch.flags = 0x49;  // EV_ADD | EV_DISABLE | EV_RECEIPT
   ch.data = 5;      // 5 ms
-  auto added_timer = kevent::kevent(ctx, 369, args);
+  auto added_timer = guest_kevent(ctx, 369, args);
   check(!added_timer.err && added_timer.v0 == 1 && out.flags == (ch.flags | 0x4000) && !out.data, "disabled timer added");
   sleep_ms(100);
   const uint64_t parked = total_other_thread_vcs();
   sleep_ms(200);
   check(total_other_thread_vcs() == parked, "disabled periodic timer stays idle after first expiry");
   ch.flags = 4;  // EV_ENABLE
-  auto resumed = kevent::kevent(ctx, 369, args);
+  auto resumed = guest_kevent(ctx, 369, args);
   check(!resumed.err && resumed.v0 == 1 && out.ident == 42 && out.data >= 40, "disabled periods accumulated");
   args[2] = 0;
-  auto future = kevent::kevent(ctx, 369, args);
+  auto future = guest_kevent(ctx, 369, args);
   check(!future.err && future.v0 == 1 && out.ident == 42 && out.data > 0, "periodic timer resumes");
   args[2] = 1;
   ch.flags = 0x42;  // EV_DELETE | EV_RECEIPT
-  auto deleted_timer = kevent::kevent(ctx, 369, args);
+  auto deleted_timer = guest_kevent(ctx, 369, args);
   check(!deleted_timer.err && deleted_timer.v0 == 1 && out.flags == (ch.flags | 0x4000) && !out.data, "timer deleted");
 
   // 3. Verify normal workloop dispatch arms the watchdog and disarms once the workloop drains.
@@ -244,7 +297,7 @@ int main() {
   // Trigger event on workloop 0x1000 via kevent_id (syscall 375), then drain via workloop_collect.
   int before_req = threads::g_wl_requests.load();
   uint64_t wl_args[8] = {0x1000, reinterpret_cast<uint64_t>(&wl), 1, 0, 0, 0, 0, 0};
-  auto wl_res = kevent::kevent(ctx, 375, wl_args);
+  auto wl_res = guest_kevent(ctx, 375, wl_args);
   check(wl_res.err == 0 && threads::g_wl_requests.load() > before_req, "workloop event requests a worker");
   int collected = kevent::workloop_collect(0x1000, 0, 0, reinterpret_cast<uint64_t>(list_buf + 8),
                                            reinterpret_cast<uint64_t>(data_buf), sizeof data_buf,
@@ -285,13 +338,13 @@ int main() {
   watch.fflags = 0x20000000;  // NOTE_EXEC
   uint64_t proc_args[8] = {kq, reinterpret_cast<uint64_t>(&watch), 1, reinterpret_cast<uint64_t>(&event), 1, 0,
                            reinterpret_cast<uint64_t>(&to), 0};
-  auto added = kevent::kevent(ctx, 369, proc_args);
+  auto added = guest_kevent(ctx, 369, proc_args);
   check(!added.err && added.v0 == 1 && (event.flags & 0x4000) && !event.data, "EVFILT_PROC registered");
   // Send immediately: the watcher may still be switching from the local to the shared futex.
   ++proc::g_execs;
   shm::wake_all(&proc::g_proc_events);
   proc_args[1] = proc_args[2] = 0;
-  auto note = kevent::kevent(ctx, 369, proc_args);
+  auto note = guest_kevent(ctx, 369, proc_args);
   check(!note.err && note.v0 == 1 && event.ident == watch.ident && event.fflags == watch.fflags &&
             !(event.flags & 0x4000),
         "first EVFILT_PROC delivers NOTE_EXEC");
@@ -316,12 +369,12 @@ int main() {
     changes[1].filter = -2;               // EVFILT_WRITE
     uint64_t fd_args[8] = {kq, reinterpret_cast<uint64_t>(changes), 2, reinterpret_cast<uint64_t>(&event), 1,
                            0, reinterpret_cast<uint64_t>(&to), 0};
-    auto writable = kevent::kevent(ctx, 369, fd_args);
+    auto writable = guest_kevent(ctx, 369, fd_args);
     check(!writable.err && writable.v0 == 1 && event.ident == changes[1].ident &&
               event.filter == -2 && !(event.flags & 0x4000), "WRITE fires first");
     check(sock ? shutdown(pair[1], SHUT_WR) == 0 : write(pair[1], "x", 1) == 1, "signal peer");
     fd_args[1] = fd_args[2] = 0;
-    auto next = kevent::kevent(ctx, 369, fd_args);
+    auto next = guest_kevent(ctx, 369, fd_args);
     check(!next.err && next.v0 == 1 && event.ident == changes[0].ident && event.filter == changes[0].filter &&
               !(event.flags & 0x4000) && (sock ? event.fflags == 2 : event.data == 1),
           sock ? "SOCK still reports peer FIN after WRITE" : "READ still reports data after WRITE");
@@ -339,7 +392,7 @@ int main() {
     read_watch.filter = -1;  // EVFILT_READ
     read_watch.flags = 1;  // EV_ADD
     uint64_t workq[8] = {0, reinterpret_cast<uint64_t>(&read_watch), 1, 0, 0, 0, 0, 0x20};
-    auto add = kevent::kevent(ctx, 374, workq);
+    auto add = guest_kevent(ctx, 374, workq);
     check(add.err == 9, "workqueue registration reports EBADF during replacement");
   }
   close(endpoints[0]);
@@ -356,7 +409,7 @@ int main() {
     }
     uint64_t exhausted[8] = {0x5031, reinterpret_cast<uint64_t>(changes), 2,
                              reinterpret_cast<uint64_t>(results), 1};
-    auto rejected = kevent::kevent(ctx, 375, exhausted);
+    auto rejected = guest_kevent(ctx, 375, exhausted);
     check(rejected.err == darwin::EINVAL_ && results[0].ident == 84 &&
               results[0].data == darwin::EINVAL_,
           "kevent_id reports an error after the output list fills");

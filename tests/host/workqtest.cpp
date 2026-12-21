@@ -16,6 +16,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
@@ -190,6 +191,66 @@ struct WorkerReport {
   for (;;) asm volatile("wfe");
 }
 
+static idroid::trap::Sys guest_kevent(idroid::trap::Ctx& ctx, int which, const uint64_t* orig) {
+  static uint8_t* arena = nullptr;
+  static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+  static size_t used = 0;
+  static constexpr size_t kCap = 256 * 1024;
+  const size_t st = (which == 374 || which == 375) ? 72 : (which == 369 ? 48 : 32);
+  uint64_t a[8] = {};
+  std::memcpy(a, orig, (which == 363 ? 6 : 8) * sizeof(uint64_t));
+  const int nc = static_cast<int>(a[2]), ne = static_cast<int>(a[4]);
+  const uint64_t orig_ev = a[3];
+  const uint64_t orig_to = which == 363 ? a[5] : which == 369 ? a[6] : 0;
+  const size_t need = (nc > 0 ? static_cast<size_t>(nc) * st : 0) +
+                      (ne > 0 ? static_cast<size_t>(ne) * st : 0) + (orig_to ? 16 : 0) + 32;
+  pthread_mutex_lock(&mu);
+  if (!arena) {
+    const uint64_t hints[] = {idroid::vm::kGuestLo, 0x200000000ull, 0x300000000ull, 0x400000000ull};
+    for (uint64_t hint : hints) {
+      void* p = mmap(reinterpret_cast<void*>(hint), kCap, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      if (p == MAP_FAILED) continue;
+      if (idroid::vm::range_in_guest(reinterpret_cast<uint64_t>(p), kCap)) {
+        arena = static_cast<uint8_t*>(p);
+        break;
+      }
+      munmap(p, kCap);
+    }
+  }
+  uint8_t* base = nullptr;
+  if (arena && need <= kCap) {
+    size_t off = (used + 15) & ~size_t{15};
+    if (off + need > kCap) off = 0;
+    base = arena + off;
+    used = off + need;
+  }
+  pthread_mutex_unlock(&mu);
+  if (!base) return idroid::trap::Sys::fail(idroid::darwin::ENOMEM_);
+  size_t off = 0;
+  if (nc > 0 && a[1]) {
+    std::memcpy(base + off, reinterpret_cast<const void*>(a[1]), static_cast<size_t>(nc) * st);
+    a[1] = reinterpret_cast<uint64_t>(base + off);
+    off += static_cast<size_t>(nc) * st;
+  }
+  uint8_t* gev = nullptr;
+  if (ne > 0 && a[3]) {
+    gev = base + off;
+    a[3] = reinterpret_cast<uint64_t>(gev);
+    off += static_cast<size_t>(ne) * st;
+  }
+  if (orig_to) {
+    std::memcpy(base + off, reinterpret_cast<const void*>(orig_to), 16);
+    if (which == 363) a[5] = reinterpret_cast<uint64_t>(base + off);
+    else a[6] = reinterpret_cast<uint64_t>(base + off);
+  }
+  auto r = idroid::kevent::kevent(ctx, which, a);
+  if (gev && orig_ev && !r.err && r.v0 > 0) {
+    std::memcpy(reinterpret_cast<void*>(orig_ev), gev, static_cast<size_t>(r.v0) * st);
+  }
+  return r;
+}
+
 bool test_worker_reminted_port() {
   using namespace idroid;
   threads::g_reg = {0, reinterpret_cast<uint64_t>(remint_worker_upcall), 16384, 0, 16, 8};
@@ -288,7 +349,7 @@ bool test_workloop_servicer_rebind() {
   Event ev10{10, -10 /* EVFILT_USER */, 0x11 /* EV_ADD|EV_ONESHOT */, 0x400, 0,
              0x01000000 /* NOTE_TRIGGER */, 0, 0, {}};
   uint64_t ka1[8] = {kWlId, reinterpret_cast<uint64_t>(&ev10), 1, 0, 0, 0, 0, 0};
-  if (kevent::kevent(ctx, 375, ka1).err != 0) return false;
+  if (guest_kevent(ctx, 375, ka1).err != 0) return false;
 
   pollfd p{events[0], POLLIN, 0};
   uint64_t got = 0;
@@ -302,7 +363,7 @@ bool test_workloop_servicer_rebind() {
   // still active, then let it return via WQOPS_THREAD_WORKLOOP_RETURN to drain event 20.
   Event ev20{20, -10, 0x11, 0x400, 0, 0x01000000, 0, 0, {}};
   uint64_t ka2[8] = {kWlId, reinterpret_cast<uint64_t>(&ev20), 1, 0, 0, 0, 0, 0};
-  if (kevent::kevent(ctx, 375, ka2).err != 0) return false;
+  if (guest_kevent(ctx, 375, ka2).err != 0) return false;
   char go = 1;
   if (write(ctl_pipe[1], &go, 1) != 1) return false;
 
@@ -354,7 +415,7 @@ bool test_repeated_drop_bounded_ports() {
     Event ev{ident, -10 /* EVFILT_USER */, 0x11 /* EV_ADD|EV_ONESHOT */, 0x400, 0,
              0x01000000 /* NOTE_TRIGGER */, 0, 0, {}};
     uint64_t ka[8] = {kWlId, reinterpret_cast<uint64_t>(&ev), 1, 0, 0, 0, 0, 0};
-    return kevent::kevent(ctx, 375, ka).err == 0;
+    return guest_kevent(ctx, 375, ka).err == 0;
   };
   if (!trigger(1)) return false;
 
@@ -446,7 +507,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
     fill_kev(ch + 64, 99, -10 /* EVFILT_USER */, 0x41, 0, 0, 3);
     uint64_t ka[6] = {static_cast<uint64_t>(kq), reinterpret_cast<uint64_t>(ch), 3,
                       reinterpret_cast<uint64_t>(evs), 3, 0};
-    auto r = kevent::kevent(ctx, 363, ka);
+    auto r = guest_kevent(ctx, 363, ka);
     bool receipts_ok = (r.err == 0 && r.v0 == 3);
     for (int e = 0; e < 3 && receipts_ok; ++e) {
       uint16_t eflags = 0;
@@ -495,7 +556,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
                         reinterpret_cast<uint64_t>(ev), 1, reinterpret_cast<uint64_t>(ts)};
     struct timespec t0 {}, t1{};
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    auto r = idroid::kevent::kevent(wctx, 363, args);
+    auto r = guest_kevent(wctx, 363, args);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     w->err = r.err;
     w->took_ms = static_cast<uint64_t>(
@@ -521,7 +582,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
     uint8_t ch[32], ev[32]{};
     fill_kev(ch, 777, -10 /* EVFILT_USER */, 0x21 /* EV_ADD | EV_CLEAR */, 0x01000000 /* NOTE_TRIGGER */, 0, 0x777);
     uint64_t ka2[6] = {static_cast<uint64_t>(kq2), reinterpret_cast<uint64_t>(ch), 1, 0, 0, 0};
-    if (kevent::kevent(ctx, 363, ka2).err != 0) {
+    if (guest_kevent(ctx, 363, ka2).err != 0) {
       kevent::fd_closed(kq2);
       close(kq2);
       for (int i = 0; i < 2; ++i) pthread_join(wt[i], nullptr);
@@ -531,7 +592,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
     int64_t zero_ts[2] = {0, 0};
     uint64_t poll2[6] = {static_cast<uint64_t>(kq2), 0, 0, reinterpret_cast<uint64_t>(ev), 1,
                          reinterpret_cast<uint64_t>(zero_ts)};
-    auto pr2 = kevent::kevent(ctx, 363, poll2);
+    auto pr2 = guest_kevent(ctx, 363, poll2);
     uint64_t got_ident = 0;
     std::memcpy(&got_ident, ev, 8);
     kevent::fd_closed(kq2);
@@ -570,7 +631,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
   fill_kev(ch_m, mport, -8 /* EVFILT_MACHPORT */, 1 /* EV_ADD */, 0, 0, 0x888);
   uint64_t regA[6] = {static_cast<uint64_t>(kqA), reinterpret_cast<uint64_t>(ch_m), 1, 0, 0, 0};
   uint64_t regB[6] = {static_cast<uint64_t>(kqB), reinterpret_cast<uint64_t>(ch_m), 1, 0, 0, 0};
-  bool m_ok = kevent::kevent(ctx, 363, regA).err == 0 && kevent::kevent(ctx, 363, regB).err == 0;
+  bool m_ok = guest_kevent(ctx, 363, regA).err == 0 && guest_kevent(ctx, 363, regB).err == 0;
   kevent::fd_closed(kqA);
   close(kqA);
   if (m_ok) {
@@ -579,7 +640,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
     int64_t wait_ts[2] = {2, 0};
     uint64_t pollB[6] = {static_cast<uint64_t>(kqB), 0, 0, reinterpret_cast<uint64_t>(ev_m), 1,
                          reinterpret_cast<uint64_t>(wait_ts)};
-    auto rb = kevent::kevent(ctx, 363, pollB);
+    auto rb = guest_kevent(ctx, 363, pollB);
     uint64_t got_port = 0;
     std::memcpy(&got_port, ev_m, 8);
     if (sr != 0 || rb.err != 0 || rb.v0 != 1 || got_port != mport) {
@@ -627,7 +688,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
                                 reinterpret_cast<uint64_t>(ev), 1, reinterpret_cast<uint64_t>(ts)};
             struct timespec t0 {}, t1{};
             clock_gettime(CLOCK_MONOTONIC, &t0);
-            auto r = idroid::kevent::kevent(wctx, 363, args);
+            auto r = guest_kevent(wctx, 363, args);
             clock_gettime(CLOCK_MONOTONIC, &t1);
             w->err = r.err;
             w->count = r.v0;
@@ -646,7 +707,7 @@ bool test_kqueue_close_reclaims_slots_and_knotes() {
   uint8_t ch_r[32];
   fill_kev(ch_r, rport, -8 /* EVFILT_MACHPORT */, 1 /* EV_ADD */, 0, 0, 0x999);
   uint64_t regC[6] = {static_cast<uint64_t>(rws.kq), reinterpret_cast<uint64_t>(ch_r), 1, 0, 0, 0};
-  bool reg_ok = kevent::kevent(ctx, 363, regC).err == 0;
+  bool reg_ok = guest_kevent(ctx, 363, regC).err == 0;
   pthread_join(rwt, nullptr);
   kevent::fd_closed(rws.kq);
   close(rws.kq);
@@ -1478,7 +1539,7 @@ bool test_workq_override_qos_separation() {
               static_cast<int32_t>(kUtilWithUiOverride), 0, 0x1 /* NOTE_WL_THREAD_REQUEST */, 0,
               0, {}};
   uint64_t ka[8] = {0x9999, reinterpret_cast<uint64_t>(&wl_ev), 1, 0, 0, 0, 0, 0};
-  if (kevent::kevent(ctx, 375, ka).err != 0 || !read_report(&rep) ||
+  if (guest_kevent(ctx, 375, ka).err != 0 || !read_report(&rep) ||
       !check_report("workloop utility+UI override", rep, true, qn::kQosUtility,
                     qn::kQosUserInteractive, qn::kNiceUserInteractive))
     return false;

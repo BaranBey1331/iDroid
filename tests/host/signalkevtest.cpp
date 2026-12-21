@@ -7,6 +7,7 @@
 // this process's EVFILT_PROC/EVFILT_SIGNAL knotes, however many other knotes it has, and not at
 // all once they are gone.
 #include <pthread.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -18,6 +19,7 @@
 #include "../../kernel/darwin.h"
 #include "../../kernel/ipc.h"
 #include "../../kernel/kevent.h"
+#include "../../kernel/vm.h"
 #include "../../kernel/proc.h"
 #include "../../kernel/shm.h"
 #include "../../kernel/signals.h"
@@ -165,8 +167,25 @@ int main() {
   check(kq_res.err == 0 && kq_res.v0 > 0, "kqueue_create succeeds");
   const uint64_t kq = kq_res.v0;
 
-  DarwinTimespec none{0, 0};
-  Kevent64 change{}, event{};
+  uint8_t* kmem = nullptr;
+  const uint64_t khints[] = {vm::kGuestLo, 0x200000000ull, 0x300000000ull, 0x400000000ull};
+  for (uint64_t hint : khints) {
+    void* p = mmap(reinterpret_cast<void*>(hint), 4096, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) continue;
+    if (vm::range_in_guest(reinterpret_cast<uint64_t>(p), 4096)) {
+      kmem = static_cast<uint8_t*>(p);
+      break;
+    }
+    munmap(p, 4096);
+  }
+  check(kmem != nullptr, "allocate guest-range kevent buffers");
+  auto& none = *reinterpret_cast<DarwinTimespec*>(kmem);
+  auto& change = *reinterpret_cast<Kevent64*>(kmem + 32);
+  auto& event = *reinterpret_cast<Kevent64*>(kmem + 96);
+  none = {0, 0};
+  change = {};
+  event = {};
   // Collecting with no changes of its own (nchanges 0), so a collection never resubmits one.
   uint64_t args_get[8] = {kq, 0, 0, reinterpret_cast<uint64_t>(&event), 1, 0,
                           reinterpret_cast<uint64_t>(&none), 0};

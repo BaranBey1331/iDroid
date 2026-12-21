@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <thread>
 #include <sys/wait.h>
@@ -651,11 +652,27 @@ void initial_exit(Interrupted interrupted) {
             uint32_t fflags;
             int64_t data;
             uint64_t udata, ext[2];
-          } watch{static_cast<uint64_t>(target.pid), -5, 0x41, 0x84000000u}, out{};
-          uint64_t args[] = {q.v0, reinterpret_cast<uint64_t>(&watch), 1,
-                             reinterpret_cast<uint64_t>(&out), 1, 0, 0, 0};
+          };
+          void* kmem = nullptr;
+          const uint64_t khints[] = {idroid::vm::kGuestLo, 0x200000000ull, 0x300000000ull, 0x400000000ull};
+          for (uint64_t hint : khints) {
+            void* p = mmap(reinterpret_cast<void*>(hint), 4096, PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (p == MAP_FAILED) continue;
+            if (idroid::vm::range_in_guest(reinterpret_cast<uint64_t>(p), 4096)) { kmem = p; break; }
+            munmap(p, 4096);
+          }
+          auto* watch = static_cast<Event*>(kmem);
+          auto* out = watch ? watch + 1 : nullptr;
+          if (watch) {
+            *watch = {static_cast<uint64_t>(target.pid), -5, 0x41, 0x84000000u, 0, 0, {}};
+            *out = {};
+          }
+          uint64_t args[] = {q.v0, reinterpret_cast<uint64_t>(watch), 1,
+                             reinterpret_cast<uint64_t>(out), 1, 0, 0, 0};
           idroid::trap::Ctx ctx{};
-          check(!q.err && !idroid::kevent::kevent(ctx, 369, args).err && !out.data, "orphan exit watch");
+          check(watch && !q.err && !idroid::kevent::kevent(ctx, 369, args).err && !out->data, "orphan exit watch");
+          if (kmem) munmap(kmem, 4096);
           byte(target.go, true); close(target.go);
           int status;
           check(!wait_guest(target.pid, 0, &status).err && status == (17 << 8), "orphan collected target");

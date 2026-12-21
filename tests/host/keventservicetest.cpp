@@ -2,6 +2,7 @@
 // Link the real event collector with a synchronous IPC double. Run the competing
 // collector exactly where a Mach lookup releases the event lock, without sleeps.
 #include <pthread.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -13,6 +14,7 @@
 
 #include "../../kernel/ipc.h"
 #include "../../kernel/kevent.h"
+#include "../../kernel/vm.h"
 #include "../../kernel/log.h"
 #include "../../kernel/proc.h"
 #include "../../kernel/shm.h"
@@ -253,12 +255,34 @@ static_assert(sizeof(Event64) == 48);
 
 // kevent64 on queue kq: changes in, up to one event out, waiting up to `seconds`.
 int kevent64(uint64_t kq, Event64* change, Event64* out, int64_t seconds) {
-  int64_t timeout[2] = {seconds, 0};
-  uint64_t args[8] = {kq, reinterpret_cast<uint64_t>(change), change ? 1u : 0u,
-                      reinterpret_cast<uint64_t>(out), out ? 1u : 0u, 0,
-                      reinterpret_cast<uint64_t>(timeout), 0};
+  static uint8_t* arena = nullptr;
+  if (!arena) {
+    constexpr size_t kCap = 4096;
+    const uint64_t hints[] = {vm::kGuestLo, 0x200000000ull, 0x300000000ull, 0x400000000ull};
+    for (uint64_t hint : hints) {
+      void* p = mmap(reinterpret_cast<void*>(hint), kCap, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      if (p == MAP_FAILED) continue;
+      if (vm::range_in_guest(reinterpret_cast<uint64_t>(p), kCap)) {
+        arena = static_cast<uint8_t*>(p);
+        break;
+      }
+      munmap(p, kCap);
+    }
+  }
+  if (!arena) return -1;
+  auto* gch = reinterpret_cast<Event64*>(arena);
+  auto* gout = reinterpret_cast<Event64*>(arena + 64);
+  auto* gto = reinterpret_cast<int64_t*>(arena + 128);
+  if (change) *gch = *change;
+  gto[0] = seconds;
+  gto[1] = 0;
+  uint64_t args[8] = {kq, change ? reinterpret_cast<uint64_t>(gch) : 0, change ? 1u : 0u,
+                      out ? reinterpret_cast<uint64_t>(gout) : 0, out ? 1u : 0u, 0,
+                      reinterpret_cast<uint64_t>(gto), 0};
   trap::Ctx ctx{};
   auto r = kevent::kevent(ctx, 369, args);
+  if (!r.err && out) *out = *gout;
   return r.err ? -1 : static_cast<int>(r.v0);
 }
 

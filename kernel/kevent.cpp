@@ -2589,7 +2589,12 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
     if (wkq < 0) return trap::Sys::fail(d::ENOMEM_);
     for (int i = 0; i < nchanges; ++i) {
       Kev ch = load(a[1] + static_cast<uint64_t>(i) * 72, 374);
-      int err = ch.filter == EVFILT_WORKLOOP ? apply_workloop(wkq, ch) : apply(wkq, ch);
+      int err = 0;
+      if (ch.filter == EVFILT_WORKLOOP && ch.ext[1] && !vm::range_in_guest(ch.ext[1], 8)) {
+        err = d::EFAULT_;
+      } else {
+        err = ch.filter == EVFILT_WORKLOOP ? apply_workloop(wkq, ch) : apply(wkq, ch);
+      }
       if (err) {
         // As kevent: an error goes into the event list when there is room.
         if (out < nevents) {
@@ -2606,6 +2611,31 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
       }
     }
     return trap::Sys::ok(static_cast<uint64_t>(out));
+  }
+  // Validate and snapshot wait timeout and kevent_qos data buffers before taking active_refs
+  // so validation failures can never leak a kqueue reference.
+  int64_t timeout_ns = -1;
+  if (flags & KEVENT_FLAG_IMMEDIATE) timeout_ns = 0;
+  if (timeout_ptr) {
+    if (!vm::range_in_guest(timeout_ptr, 16)) return trap::Sys::fail(d::EFAULT_);
+    int64_t ts[2];
+    memcpy(ts, reinterpret_cast<void*>(timeout_ptr), 16);
+    if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000) return trap::Sys::fail(d::EINVAL_);
+    constexpr int64_t kMaxSec = INT64_MAX / 1000000000 - 2;
+    if (ts[0] > kMaxSec) {
+      timeout_ns = kMaxSec * 1000000000;
+    } else {
+      timeout_ns = ts[0] * 1000000000 + ts[1];
+    }
+  }
+  uint64_t data_top = 0, data_bottom = 0;
+  if (which == 374 && a[5] && a[6]) {
+    if (!vm::range_in_guest(a[6], 8)) return trap::Sys::fail(d::EFAULT_);
+    uint64_t avail;
+    memcpy(&avail, reinterpret_cast<void*>(a[6]), 8);
+    if (avail && !vm::range_in_guest(a[5], avail)) return trap::Sys::fail(d::EFAULT_);
+    data_bottom = a[5];
+    data_top = a[5] + avail;
   }
   int kq;
   int out = 0;
@@ -2658,35 +2688,12 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
   }
 
   // Wait for events.
-  int64_t timeout_ns = -1;
-  if (flags & KEVENT_FLAG_IMMEDIATE) timeout_ns = 0;
-  if (timeout_ptr) {
-    if (!vm::range_in_guest(timeout_ptr, 16)) return trap::Sys::fail(d::EFAULT_);
-    int64_t ts[2];
-    memcpy(ts, reinterpret_cast<void*>(timeout_ptr), 16);
-    if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000) return trap::Sys::fail(d::EINVAL_);
-    constexpr int64_t kMaxSec = INT64_MAX / 1000000000 - 1;
-    if (ts[0] > kMaxSec) {
-      timeout_ns = INT64_MAX;
-    } else {
-      timeout_ns = ts[0] * 1000000000 + ts[1];
-    }
-  }
   struct timespec deadline;
   if (timeout_ns > 0) {
     clock_gettime(CLOCK_MONOTONIC, &deadline);
     deadline.tv_sec += timeout_ns / 1000000000;
     deadline.tv_nsec += timeout_ns % 1000000000;
     if (deadline.tv_nsec >= 1000000000) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000; }
-  }
-  uint64_t data_top = 0, data_bottom = 0;
-  if (which == 374 && a[5] && a[6]) {
-    if (!vm::range_in_guest(a[6], 8)) return trap::Sys::fail(d::EFAULT_);
-    uint64_t avail;
-    memcpy(&avail, reinterpret_cast<void*>(a[6]), 8);
-    if (avail && !vm::range_in_guest(a[5], avail)) return trap::Sys::fail(d::EFAULT_);
-    data_bottom = a[5];
-    data_top = a[5] + avail;
   }
   Kev evs[64];
   while (true) {
@@ -2734,15 +2741,20 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
     if (timeout_ns > 0) {
       struct timespec now;
       clock_gettime(CLOCK_MONOTONIC, &now);
-      int64_t left = (deadline.tv_sec - now.tv_sec) * 1000000000ll + (deadline.tv_nsec - now.tv_nsec);
-      if (left <= 0) {
+      int64_t sec_diff = deadline.tv_sec - now.tv_sec;
+      int64_t nsec_diff = deadline.tv_nsec - now.tv_nsec;
+      if (nsec_diff < 0) {
+        --sec_diff;
+        nsec_diff += 1000000000ll;
+      }
+      if (sec_diff < 0 || (sec_diff == 0 && nsec_diff <= 0)) {
         g_kqs[kq].waiters.fetch_sub(1, std::memory_order_release);
         KevHold h;
         --g_kqs[kq].active_refs;
         try_reclaim_closed_kq(kq);
         return trap::Sys::ok(0);
       }
-      rel = {static_cast<time_t>(left / 1000000000), static_cast<long>(left % 1000000000)};
+      rel = {static_cast<time_t>(sec_diff), static_cast<long>(nsec_diff)};
       tp = &rel;
     }
     {
