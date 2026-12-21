@@ -1625,10 +1625,13 @@ void dump_guest_threads(siginfo_t* si, ucontext_t* uc) {
     int fd = open("/proc/self/task", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     char buf[4096];
     for (long n; fd >= 0 && (n = syscall(SYS_getdents64, fd, buf, sizeof buf)) > 0;) {
-      for (long at = 0; at < n;) {
+      for (long at = 0; at + 20 <= n;) {
         // linux_dirent64: ino, off, reclen (u16 at 16), type, name (at 19)
         uint16_t len;
         memcpy(&len, buf + at + 16, 2);
+        if (len < 20 || len > n - at) break;
+        const size_t name_cap = static_cast<size_t>(len - 19);
+        if (memchr(buf + at + 19, '\0', name_cap) == nullptr) break;
         int tid = atoi(buf + at + 19);
         at += len;
         if (tid <= 0 || tid == self) continue;
