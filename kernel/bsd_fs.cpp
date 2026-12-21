@@ -1828,7 +1828,11 @@ int pin_volume_path(const char* host_path, char* out, size_t cap, int* err) {
   }
   const char* slash = strrchr(host_path, '/');  // under /Volumes/: never the first
   char parent[path::kMax];
-  snprintf(parent, sizeof parent, "%.*s", static_cast<int>(slash - host_path), host_path);
+  int plen = snprintf(parent, sizeof parent, "%.*s", static_cast<int>(slash - host_path), host_path);
+  if (plen < 0 || static_cast<size_t>(plen) >= sizeof parent) {
+    *err = ENAMETOOLONG;
+    return -2;
+  }
   int dir = open(parent, O_PATH | O_DIRECTORY | O_CLOEXEC);
   if (dir < 0) {
     *err = errno;
@@ -1841,7 +1845,8 @@ int pin_volume_path(const char* host_path, char* out, size_t cap, int* err) {
     *err = errno;
     return -2;
   }
-  if (snprintf(out, cap, "/proc/self/fd/%d/%s", high, slash + 1) >= static_cast<int>(cap)) {
+  int olen = snprintf(out, cap, "/proc/self/fd/%d/%s", high, slash + 1);
+  if (olen < 0 || static_cast<size_t>(olen) >= cap) {
     close(high);
     *err = ENAMETOOLONG;
     return -2;
