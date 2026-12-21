@@ -90,7 +90,10 @@ uint32_t parse_log(const char* s) {
 void host_rejects_syscall(int, siginfo_t* si, void*) {
   char line[96];
   int n = snprintf(line, sizeof line, "ikernel: the host's seccomp filter rejects system call %d\n", si->si_syscall);
-  if (write(2, line, static_cast<size_t>(n)) < 0) {}
+  if (n > 0) {
+    const size_t len = static_cast<size_t>(n) >= sizeof line ? sizeof line - 1 : static_cast<size_t>(n);
+    if (write(2, line, len) < 0) {}
+  }
   _exit(126);
 }
 
