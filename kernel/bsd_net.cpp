@@ -4241,7 +4241,8 @@ void resolve4_linux_dns(const char* name, size_t name_len, uint8_t* out, size_t 
   // Only a standalone root without the app's file uses /etc/resolv.conf.
   char dns_path[path::kMax + 32];
   int dlen = snprintf(dns_path, sizeof dns_path, "%s/../network-dns", path::root());
-  if (dlen >= 0 && static_cast<size_t>(dlen) < sizeof dns_path && access(dns_path, F_OK) == 0) {
+  if (dlen < 0 || static_cast<size_t>(dlen) >= sizeof dns_path) return;
+  if (access(dns_path, F_OK) == 0) {
     if (dns_publisher_alive()) {
       if (FILE* f = fopen(dns_path, "r")) {
         char line[128];
