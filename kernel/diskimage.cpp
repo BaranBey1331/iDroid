@@ -765,10 +765,12 @@ std::string info(bool plist) {
     // By device (/dev/disk4, disk4s1: what attach printed) or by mount point.
     int dn = -1;
     if (sscanf(target, "/dev/disk%d", &dn) == 1 || sscanf(target, "disk%d", &dn) == 1) {
-      std::vector<trap::AttachedVolume> vols(kMaxListed);
-      int count = trap::list_volumes(vols.data(), kMaxListed);
-      for (int i = 0; i < count; ++i)
-        if (4 + (vols[i].fsid - 0x1000010) == dn) snprintf(canonical, sizeof canonical, "%s", vols[i].on);
+      if (dn >= 0) {
+        std::vector<trap::AttachedVolume> vols(kMaxListed);
+        int count = trap::list_volumes(vols.data(), kMaxListed);
+        for (int i = 0; i < count; ++i)
+          if (4 + (vols[i].fsid - 0x1000010) == dn) snprintf(canonical, sizeof canonical, "%s", vols[i].on);
+      }
     } else if (path::resolve(target, false, host, canonical) != 0) {
       canonical[0] = 0;
     }
@@ -794,7 +796,8 @@ std::string info(bool plist) {
   // A sparse bundle is a folder: its open, or that of a file in it, is the bundle's.
   char bundle[path::kMax];
   if (const char* b = strstr(host_path, ".sparsebundle"); b && (b[13] == 0 || b[13] == '/')) {
-    snprintf(bundle, sizeof bundle, "%.*s", static_cast<int>(b + 13 - host_path), host_path);
+    int blen = snprintf(bundle, sizeof bundle, "%.*s", static_cast<int>(b + 13 - host_path), host_path);
+    if (blen < 0 || static_cast<size_t>(blen) >= sizeof bundle) return;
     host_path = bundle;
   }
   if (!image_name(host_path)) return;
