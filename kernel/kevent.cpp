@@ -2550,6 +2550,7 @@ bool is_internal_fd(int fd) {
 trap::Sys workloop_ctl(const uint64_t* a) {
   // struct kqueue_workloop_params { int version, flags; uint64_t id; int pri, pol, cpu_percent, refill_ms; }
   if (a[3] < 16 || !a[2]) return trap::Sys::fail(d::EINVAL_);
+  if (!vm::range_in_guest(a[2], 16)) return trap::Sys::fail(d::EFAULT_);
   uint64_t id;
   memcpy(&id, reinterpret_cast<void*>(a[2] + 8), 8);
   KevHold h;
@@ -2573,7 +2574,13 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
   uint32_t flags = which == 369 ? static_cast<uint32_t>(a[5]) : which == 374 ? static_cast<uint32_t>(a[7]) : 0;
   uint64_t timeout_ptr = which == 363 ? a[5] : which == 369 ? a[6] : 0;
   int nchanges = static_cast<int>(a[2]), nevents = static_cast<int>(a[4]);
+  if (nchanges < 0 || nevents < 0) return trap::Sys::fail(d::EINVAL_);
   if (which == 375) flags = static_cast<uint32_t>(a[7]);
+  const uint64_t st_sz = which == 375 ? 72 : stride(which);
+  if (nchanges > 0 && !vm::range_in_guest(a[1], static_cast<uint64_t>(nchanges) * st_sz))
+    return trap::Sys::fail(d::EFAULT_);
+  if (nevents > 0 && !vm::range_in_guest(a[3], static_cast<uint64_t>(nevents) * st_sz))
+    return trap::Sys::fail(d::EFAULT_);
   if (which == 375) {
     // kevent_id(id, changelist, nchanges, eventlist, nevents, data_out, data_available, flags)
     int out = 0;
@@ -2589,7 +2596,7 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
           Kev e = ch;
           e.flags |= EV_ERROR;
           e.data = err;
-          if (ch.filter == EVFILT_WORKLOOP && ch.ext[1])
+          if (ch.filter == EVFILT_WORKLOOP && ch.ext[1] && vm::range_in_guest(ch.ext[1], 8))
             memcpy(&e.ext[3], reinterpret_cast<void*>(ch.ext[1]), 8);  // the value seen
           store(a[3] + static_cast<uint64_t>(out) * 72, 374, e);
           ++out;
@@ -2654,9 +2661,16 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
   int64_t timeout_ns = -1;
   if (flags & KEVENT_FLAG_IMMEDIATE) timeout_ns = 0;
   if (timeout_ptr) {
+    if (!vm::range_in_guest(timeout_ptr, 16)) return trap::Sys::fail(d::EFAULT_);
     int64_t ts[2];
     memcpy(ts, reinterpret_cast<void*>(timeout_ptr), 16);
-    timeout_ns = ts[0] * 1000000000 + ts[1];
+    if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000) return trap::Sys::fail(d::EINVAL_);
+    constexpr int64_t kMaxSec = INT64_MAX / 1000000000 - 1;
+    if (ts[0] > kMaxSec) {
+      timeout_ns = INT64_MAX;
+    } else {
+      timeout_ns = ts[0] * 1000000000 + ts[1];
+    }
   }
   struct timespec deadline;
   if (timeout_ns > 0) {
@@ -2667,8 +2681,10 @@ trap::Sys kevent(trap::Ctx&, int which, const uint64_t* a) {
   }
   uint64_t data_top = 0, data_bottom = 0;
   if (which == 374 && a[5] && a[6]) {
+    if (!vm::range_in_guest(a[6], 8)) return trap::Sys::fail(d::EFAULT_);
     uint64_t avail;
     memcpy(&avail, reinterpret_cast<void*>(a[6]), 8);
+    if (avail && !vm::range_in_guest(a[5], avail)) return trap::Sys::fail(d::EFAULT_);
     data_bottom = a[5];
     data_top = a[5] + avail;
   }
