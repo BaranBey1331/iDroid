@@ -1606,6 +1606,7 @@ uint64_t trap(uint32_t index, const uint64_t* p) {
       return 0;
     }
     case 2: case 3: {  // lock / unlock (id, options, seed*): writers change the seed
+      if (p[2] && !vm::range_in_guest(p[2], 4)) return static_cast<uint32_t>(kIOReturnBadArgument);
       Local l;
       if (!local(id, &l)) return static_cast<uint32_t>(kIOReturnNotFound);
       bool read_only = p[1] & 1;
