@@ -1279,9 +1279,25 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
             char msg[384];
             int n = snprintf(msg, sizeof msg, "crashes=%u\nexact=%d\nculprit=%s\n",
                              crashes, exact ? 1 : 0, culprit[0] ? culprit : "unknown");
-            if (n > 0) (void)write(sfd, msg, static_cast<size_t>(n));
-            close(sfd);
-            rename(part_hp, final_hp);
+            bool ok = n > 0;
+            size_t total = ok ? std::min<size_t>(static_cast<size_t>(n), sizeof msg - 1) : 0;
+            size_t off = 0;
+            while (ok && off < total) {
+              ssize_t w = write(sfd, msg + off, total - off);
+              if (w < 0) {
+                if (errno == EINTR) continue;
+                ok = false;
+                break;
+              }
+              if (w == 0) {
+                ok = false;
+                break;
+              }
+              off += static_cast<size_t>(w);
+            }
+            if (close(sfd) != 0) ok = false;
+            if (ok) rename(part_hp, final_hp);
+            else unlink(part_hp);
           }
         }
       }
