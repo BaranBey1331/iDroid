@@ -336,14 +336,17 @@ bool misc_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       // Said twice: in the file, and in launchd's exit status ('H' or 'R'), which the app
       // reads when the file could not be written whole.
       char marker[path::kMax + 32];
-      snprintf(marker, sizeof marker, "%s/../ikernel.reboot", path::root());
+      int mlen = snprintf(marker, sizeof marker, "%s/../ikernel.reboot", path::root());
       const char* word = halt ? "halt\n" : "restart\n";
-      FILE* f = fopen(marker, "w");
-      bool written = f && fputs(word, f) >= 0;
-      if (f && fclose(f) != 0) written = false;
-      if (!written) {
-        logf("ikernel: %s: %s", marker, strerror(errno));
-        unlink(marker);  // a partial file is no answer; the status still is
+      bool written = false;
+      if (mlen > 0 && static_cast<size_t>(mlen) < sizeof marker) {
+        FILE* f = fopen(marker, "w");
+        written = f && fputs(word, f) >= 0;
+        if (f && fclose(f) != 0) written = false;
+        if (!written) {
+          logf("ikernel: %s: %s", marker, strerror(errno));
+          unlink(marker);  // a partial file is no answer; the status still is
+        }
       }
       const int status = halt ? kRebootHaltStatus : kRebootRestartStatus;
       proc::on_exit(status << 8);
