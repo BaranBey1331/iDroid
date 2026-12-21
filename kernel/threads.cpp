@@ -795,6 +795,7 @@ int spawn_state(const GuestState& st, uint32_t port) {
 trap::Sys bsdthread_create(trap::Ctx& c, const uint64_t* a) {
   uint32_t flags = static_cast<uint32_t>(a[4]);
   if (!(flags & 0x01000000)) return trap::Sys::fail(darwin::EINVAL_);  // PTHREAD_START_CUSTOM
+  if (!vm::range_in_guest(a[3], sizeof(uint64_t))) return trap::Sys::fail(darwin::EFAULT_);
   const bool suspended = flags & 0x20000000u;                          // PTHREAD_START_SUSPENDED
   const uint32_t init_qos = (!(flags & qos_nice::kPthreadStartSetSched) &&
                              (flags & qos_nice::kPthreadStartQosClass))
