@@ -46,6 +46,7 @@
 #include "bsd_aio.h"
 #include "bsd_lock.h"
 #include "bsd_fd.h"
+#include "codesign_parse.h"
 #include "commpage.h"
 #include "cpu_topo.h"
 #include "diskimage.h"
@@ -1511,16 +1512,53 @@ Sys do_fcntl(const uint64_t* a) {
         return Sys::ok();
       return Sys::fail(d::EBADF_);
     }
+    case 83: {  // F_ADDFILESIGS_FOR_DYLD_SIM
+      if (!arg) return Sys::fail(d::EINVAL_);
+      struct DarwinFileSigs {
+        int64_t fs_file_start;
+        uint64_t fs_blob_start;
+        uint64_t fs_blob_size;
+      };
+      DarwinFileSigs fsig{};
+      if (!copy_in(&fsig, arg, sizeof fsig)) return Sys::fail(d::EFAULT_);
+      if (fsig.fs_file_start < 0) return Sys::fail(d::EINVAL_);
+      struct stat st;
+      if (fstat(fd, &st) != 0) return Sys::fail(d::err(errno));
+      if (!S_ISREG(st.st_mode)) return Sys::fail(d::EINVAL_);
+      std::vector<uint8_t> detached;
+      const uint8_t* blob_ptr = nullptr;
+      size_t blob_sz = 0;
+      if (fsig.fs_blob_start != 0) {
+        if (fsig.fs_blob_size < 12 || fsig.fs_blob_size > codesign_parse::kMaxSigBytes)
+          return Sys::fail(d::EINVAL_);
+        detached.resize(static_cast<size_t>(fsig.fs_blob_size));
+        if (!copy_in(detached.data(), fsig.fs_blob_start, detached.size()))
+          return Sys::fail(d::EFAULT_);
+        blob_ptr = detached.data();
+        blob_sz = detached.size();
+      }
+      uint64_t covered_end = 0;
+      if (!codesign_parse::signed_range_for_dyld_sim(
+              fd, static_cast<uint64_t>(fsig.fs_file_start),
+              static_cast<uint64_t>(st.st_size), &covered_end, blob_ptr, blob_sz)) {
+        return Sys::fail(d::EINVAL_);
+      }
+      const int64_t out_end = static_cast<int64_t>(covered_end);
+      if (!copy_out(arg, &out_end, sizeof out_end)) return Sys::fail(d::EFAULT_);
+      return Sys::ok();
+    }
     case 59:   // F_ADDSIGS
     case 61:   // F_ADDFILESIGS
     case 97:   // F_ADDFILESIGS_RETURN (dyld: code signature registered; nothing to check)
     case 98:   // F_CHECK_LV
-    case 83:   // F_ADDFILESIGS_FOR_DYLD_SIM
     case 104:  // F_ADDFILESUPPL
       if (cmd == 97 && arg) {
         // fsignatures_t.fs_file_start <- end of the signed range: say the whole file
         struct stat st;
-        if (fstat(fd, &st) == 0) memcpy(gp<uint8_t>(arg), &st.st_size, 8);
+        if (fstat(fd, &st) == 0) {
+          const int64_t sz = static_cast<int64_t>(st.st_size);
+          if (!copy_out(arg, &sz, sizeof sz)) return Sys::fail(d::EFAULT_);
+        }
       }
       return Sys::ok();
     case 7: case 8: case 9:      // F_GETLK, F_SETLK, F_SETLKW

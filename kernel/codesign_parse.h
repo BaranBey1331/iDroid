@@ -245,8 +245,7 @@ inline bool parse_cdhash_at(int fd, uint64_t sig_file_offset, uint32_t sig_size,
   uint8_t* blob = static_cast<uint8_t*>(malloc(sig_size));
   if (!blob) return false;
   bool has_cdhash = false;
-  if (pread(fd, blob, sig_size, static_cast<off_t>(sig_file_offset)) ==
-          static_cast<ssize_t>(sig_size) &&
+  if (pread_all(fd, blob, sig_size, sig_file_offset) &&
       be32(blob) == 0xfade0cc0) {
     uint32_t count = be32(blob + 8);
     const uint32_t max_count = (sig_size - 12) / 8;
@@ -376,6 +375,97 @@ inline bool parse_macho_signature(int fd, ParsedSig* s, bool eager_cdhash = true
     }
   }
   free(cmds);
+  return ok;
+}
+
+// Validates a Mach-O slice and its embedded or detached CS_SuperBlob for
+// F_ADDFILESIGS_FOR_DYLD_SIM. On success, sets *covered_end_out to the end of
+// the signed range relative to the Mach-O slice (the LC_CODE_SIGNATURE offset /
+// CodeDirectory codeLimit) and returns true. Invalid signatures return false.
+inline bool signed_range_for_dyld_sim(int fd, uint64_t slice_offset, uint64_t file_size,
+                                      uint64_t* covered_end_out,
+                                      const uint8_t* detached_blob = nullptr,
+                                      size_t detached_size = 0) {
+  if (covered_end_out) *covered_end_out = 0;
+  if (fd < 0 || !covered_end_out || slice_offset >= file_size) return false;
+  const uint64_t slice_avail = file_size - slice_offset;
+  if (slice_avail < 32) return false;
+
+  uint8_t h[32];
+  if (!pread_all(fd, h, sizeof h, slice_offset)) return false;
+  if (le32(h) != 0xFEEDFACFu || le32(h + 4) != 0x0100000Cu) return false;
+
+  const uint32_t ncmds = le32(h + 16);
+  const uint32_t sz = le32(h + 20);
+  if (sz < 16 || sz > kMaxSigBytes || sz > slice_avail - 32) return false;
+
+  uint8_t* cmds = static_cast<uint8_t*>(malloc(sz));
+  if (!cmds) return false;
+  bool found_sig = false;
+  uint32_t dataoff = 0;
+  uint32_t datasize = 0;
+  if (pread_all(fd, cmds, sz, slice_offset + 32)) {
+    for (uint32_t i = 0, off = 0; i < ncmds && off + 8 <= sz; ++i) {
+      const uint32_t cmd = le32(cmds + off);
+      const uint32_t csz = le32(cmds + off + 4);
+      if (csz < 8 || csz > sz - off) break;
+      if (cmd == 0x1du && csz >= 16) {  // LC_CODE_SIGNATURE
+        dataoff = le32(cmds + off + 8);
+        datasize = le32(cmds + off + 12);
+        found_sig = true;
+        break;
+      }
+      off += csz;
+    }
+  }
+  free(cmds);
+  if (!found_sig || dataoff < 32 + sz || datasize < 12 || datasize > kMaxSigBytes) return false;
+  if (uint64_t{dataoff} > slice_avail || uint64_t{datasize} > slice_avail - dataoff) return false;
+
+  const uint8_t* blob = detached_blob;
+  size_t blob_size = detached_size;
+  uint8_t* owned = nullptr;
+  if (!blob) {
+    owned = static_cast<uint8_t*>(malloc(datasize));
+    if (!owned) return false;
+    if (!pread_all(fd, owned, datasize, slice_offset + dataoff)) {
+      free(owned);
+      return false;
+    }
+    blob = owned;
+    blob_size = datasize;
+  } else if (blob_size < 12 || blob_size > kMaxSigBytes) {
+    return false;
+  }
+
+  bool ok = false;
+  if (be32(blob) == 0xfade0cc0u) {  // CSMAGIC_EMBEDDED_SIGNATURE
+    const uint32_t slen = be32(blob + 4);
+    if (slen >= 12 && slen <= blob_size) {
+      uint32_t count = be32(blob + 8);
+      const uint32_t max_count = (slen - 12) / 8;
+      if (count <= max_count) {
+        for (uint32_t k = 0; k < count; ++k) {
+          const uint32_t type = be32(blob + 12 + k * 8);
+          const uint32_t boff = be32(blob + 16 + k * 8);
+          if (boff > slen || slen - boff < 40) continue;
+          const uint8_t* b = blob + boff;
+          const uint32_t magic = be32(b);
+          const uint32_t blen = be32(b + 4);
+          if (blen < 40 || blen > slen - boff) continue;
+          if (magic == 0xfade0c02u && (type == 0 || (type >= 0x1000 && type < 0x1005))) {
+            const uint32_t code_limit = be32(b + 32);
+            if (code_limit >= 32 + sz && code_limit <= slice_avail) {
+              *covered_end_out = code_limit;
+              ok = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  free(owned);
   return ok;
 }
 

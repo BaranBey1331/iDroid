@@ -477,6 +477,51 @@ int main() {
     cp::free_parsed_sig(&sig);
   }
 
+  // 9. signed_range_for_dyld_sim() returns CodeDirectory codeLimit and rejects invalid signatures.
+  {
+    auto cd = build_codedir(0x20400, 2, "com.apple.dyld_sim", true, "", true);
+    // build_codedir leaves codeLimit zero; populate it to cover the Mach-O prefix [0, 256).
+    put_be32(cd, 32, 256);
+    auto sb = build_superblob({{0, cd}});
+    auto img = build_thin_macho(sb);
+    put_le32(img, 4, 0x0100000Cu);  // CPU_TYPE_ARM64
+    int fd = make_memfd(img);
+    uint64_t covered = 0;
+    check(fd >= 0 && cp::signed_range_for_dyld_sim(fd, 0, img.size(), &covered) && covered == 256,
+          "signed_range_for_dyld_sim returns embedded CodeDirectory codeLimit");
+    covered = 0;
+    check(fd >= 0 &&
+              cp::signed_range_for_dyld_sim(fd, 0, img.size(), &covered, sb.data(), sb.size()) &&
+              covered == 256,
+          "signed_range_for_dyld_sim accepts valid detached SuperBlob");
+    // Corrupt SuperBlob magic in detached blob -> rejected.
+    auto bad_sb = sb;
+    bad_sb[0] = 0xde;
+    check(fd >= 0 &&
+              !cp::signed_range_for_dyld_sim(fd, 0, img.size(), &covered, bad_sb.data(), bad_sb.size()),
+          "signed_range_for_dyld_sim rejects corrupt detached SuperBlob");
+    // Truncated codeLimit (< Mach-O header + load commands) -> rejected.
+    auto short_cd = cd;
+    put_be32(short_cd, 32, 16);
+    auto short_sb = build_superblob({{0, short_cd}});
+    check(fd >= 0 &&
+              !cp::signed_range_for_dyld_sim(fd, 0, img.size(), &covered, short_sb.data(),
+                                             short_sb.size()),
+          "signed_range_for_dyld_sim rejects codeLimit shorter than Mach-O header");
+    // Non-arm64 cputype -> rejected.
+    auto non_arm = img;
+    put_le32(non_arm, 4, 0x01000007u);  // CPU_TYPE_X86_64
+    int non_arm_fd = make_memfd(non_arm);
+    check(non_arm_fd >= 0 &&
+              !cp::signed_range_for_dyld_sim(non_arm_fd, 0, non_arm.size(), &covered),
+          "signed_range_for_dyld_sim rejects non-arm64 Mach-O slice");
+    if (non_arm_fd >= 0) close(non_arm_fd);
+    // Out-of-bounds slice offset -> rejected.
+    check(fd >= 0 && !cp::signed_range_for_dyld_sim(fd, img.size(), img.size(), &covered),
+          "signed_range_for_dyld_sim rejects slice_offset >= file_size");
+    if (fd >= 0) close(fd);
+  }
+
   printf("codesigntest: %s\n", failures == 0 ? "PASS" : "FAIL");
   return failures == 0 ? 0 : 1;
 }
