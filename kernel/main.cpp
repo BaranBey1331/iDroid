@@ -79,7 +79,8 @@ uint32_t parse_log(const char* s) {
       {"frames", Log::kFrames}};
   char buf[256];
   snprintf(buf, sizeof buf, "%s", s);
-  for (char* tok = strtok(buf, ","); tok; tok = strtok(nullptr, ","))
+  char* save = nullptr;
+  for (char* tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(nullptr, ",", &save))
     for (auto& n : kNames)
       if (strcmp(tok, n.n) == 0) m |= static_cast<uint32_t>(n.l);
   return m;
