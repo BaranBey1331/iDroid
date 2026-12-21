@@ -260,7 +260,11 @@ int unpack(const char* image, const char* dest, std::string* name, uint64_t* siz
   close(pfd[0]);
   if (!ended) {
     int st;
-    if (waitpid(pid, &st, 0) == pid) status = st;
+    pid_t w;
+    do {
+      w = waitpid(pid, &st, 0);
+    } while (w < 0 && errno == EINTR);
+    if (w == pid) status = st;
   }
   // Its records, a line each: "capacity TOTAL FREE", "volume NAME" (the rest of the line).
   bool named = false;
@@ -589,8 +593,12 @@ const char* g_fwprep = nullptr;
   // A name of this process's taken by an eject an earlier process of this pid left (killed
   // before it deleted its folder): the next one.
   for (int tries = 0; tries < 64; ++tries) {
-    snprintf(slash + 1, room, "%s%d-%u", kDetachPrefix, static_cast<int>(getpid()),
-             detaches.fetch_add(1, std::memory_order_relaxed));
+    int n = snprintf(slash + 1, room, "%s%d-%u", kDetachPrefix, static_cast<int>(getpid()),
+                     detaches.fetch_add(1, std::memory_order_relaxed));
+    if (n < 0 || static_cast<size_t>(n) >= room) {
+      e = ENAMETOOLONG;
+      break;
+    }
     e = rename(host, gone) == 0 ? 0 : errno;
     if (e != EEXIST && e != ENOTEMPTY && e != ENOTDIR) break;
   }
