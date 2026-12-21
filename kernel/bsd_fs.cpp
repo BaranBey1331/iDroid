@@ -43,6 +43,7 @@
 #include "shm.h"
 #include "signals.h"
 #include "threads.h"
+#include "vm.h"
 #include "gen/trap_names.inc"
 
 namespace idroid { extern char g_exe_path[1024]; }
@@ -722,6 +723,7 @@ bool folds_names(const char* host_path, int fd, const struct stat& st, bool* kno
 Sys do_getattrlist(const char* host_path, const char* guest_path, uint64_t alist, uint64_t buf,
                    uint64_t size, uint64_t options, int fd = -1, bool dir_only = false,
                    BulkDirectory* bulk = nullptr) {
+  if (!bulk && size && !vm::range_in_guest(buf, size)) return Sys::fail(d::EFAULT_);
   uint32_t single[6];  // bitmapcount|reserved, common, vol, dir, file, fork
   if (!bulk && !copy_in(single, alist, sizeof single)) return Sys::fail(d::EFAULT_);
   const uint32_t* al = bulk ? bulk->attrs : single;
@@ -2539,6 +2541,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
   int e;
   switch (n) {
     case B_statfs64: case B_fstatfs64: {
+      if (!vm::range_in_guest(a[1], 2168)) { *out = Sys::fail(d::EFAULT_); return true; }
       if (n == B_statfs64) {
         if ((e = path::resolve(gstr(a[0]), true, hp, gpath))) { *out = Sys::fail(e); return true; }
         if (sandbox::host_path_denied(hp, false)) { *out = Sys::fail(d::EPERM_); return true; }
@@ -2557,7 +2560,14 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       int n_mounts = 0;
       const Mount* ms = active_mounts(&n_mounts);
       if (!a[0]) { *out = Sys::ok(static_cast<uint64_t>(n_mounts)); return true; }
-      int max = static_cast<int>(a[1] / 2168), k = 0;
+      if (static_cast<int64_t>(a[1]) < 0) { *out = Sys::fail(d::EINVAL_); return true; }
+      uint64_t cap = a[1] / 2168;
+      int max = cap > static_cast<uint64_t>(n_mounts) ? n_mounts : static_cast<int>(cap);
+      if (max > 0 && !vm::range_in_guest(a[0], static_cast<uint64_t>(max) * 2168ull)) {
+        *out = Sys::fail(d::EFAULT_);
+        return true;
+      }
+      int k = 0;
       for (; k < n_mounts && k < max; ++k) {
         path::resolve(ms[k].on, true, hp);
         fill_statfs(ms[k], hp, gp<uint8_t>(a[0] + k * 2168ull));
@@ -2752,7 +2762,10 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         uint32_t len = (req >> 16) & 0x1FFF;
         ILOG(kMissing, "%s request %#x ('%c' %u, %u bytes): zeroes", bsd_name(n), req,
              static_cast<char>((req >> 8) & 0xFF), req & 0xFF, len);
-        if ((req & 0x40000000u) && a[2] && len) memset(gp<uint8_t>(a[2]), 0, len);
+        if ((req & 0x40000000u) && a[2] && len) {
+          if (!vm::range_in_guest(a[2], len)) { *out = Sys::fail(d::EFAULT_); return true; }
+          memset(gp<uint8_t>(a[2]), 0, len);
+        }
         *out = Sys::ok();
         return true;
       }
@@ -2780,7 +2793,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       if (a[1]) {
         // Darwin struct timeval has 64-bit tv_sec and 32-bit tv_usec followed by 4 bytes of padding.
         struct { int64_t sec; int32_t usec; int32_t pad; } dtv[2];
-        memcpy(dtv, gp<uint8_t>(a[1]), sizeof dtv);
+        if (!copy_in(dtv, a[1], sizeof dtv)) { *out = Sys::fail(d::EFAULT_); return true; }
         tv[0] = {dtv[0].sec, dtv[0].usec};
         tv[1] = {dtv[1].sec, dtv[1].usec};
         tp = tv;
@@ -2890,6 +2903,10 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       // (struct pollfd*, nfds, timeout ms): the layout and the low event bits are Linux's.
       uint32_t nfds = static_cast<uint32_t>(a[1]);
       if (nfds > 4096) { *out = Sys::fail(d::EINVAL_); return true; }
+      if (nfds && !vm::range_in_guest(a[0], static_cast<uint64_t>(nfds) * sizeof(struct pollfd))) {
+        *out = Sys::fail(d::EFAULT_);
+        return true;
+      }
       struct pollfd* gfds = gp<struct pollfd>(a[0]);
       struct pollfd stack_fds[64];
       std::vector<struct pollfd> heap_fds;
@@ -2926,15 +2943,29 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       int nd = static_cast<int>(a[0]);
       if (nd < 0 || nd > 4096) { *out = Sys::fail(d::EINVAL_); return true; }
       bool ps = n == B_pselect || n == B_pselect_nocancel;
+      const uint64_t set_bytes = (static_cast<uint64_t>(nd) + 7) / 8;
+      if (set_bytes) {
+        for (int k = 1; k <= 3; ++k) {
+          if (a[k] && !vm::range_in_guest(a[k], set_bytes)) {
+            *out = Sys::fail(d::EFAULT_);
+            return true;
+          }
+        }
+      }
       uint8_t* sets[3] = {a[1] ? gp<uint8_t>(a[1]) : nullptr, a[2] ? gp<uint8_t>(a[2]) : nullptr,
                           a[3] ? gp<uint8_t>(a[3]) : nullptr};
       int timeout = -1;
       if (a[4]) {
         int64_t sec;
-        memcpy(&sec, gp<uint8_t>(a[4]), 8);
+        if (!copy_in(&sec, a[4], 8)) { *out = Sys::fail(d::EFAULT_); return true; }
         int64_t sub = 0;
-        if (ps) memcpy(&sub, gp<uint8_t>(a[4]) + 8, 8);
-        else { int32_t us; memcpy(&us, gp<uint8_t>(a[4]) + 8, 4); sub = int64_t{us} * 1000; }
+        if (ps) {
+          if (!copy_in(&sub, a[4] + 8, 8)) { *out = Sys::fail(d::EFAULT_); return true; }
+        } else {
+          int32_t us;
+          if (!copy_in(&us, a[4] + 8, 4)) { *out = Sys::fail(d::EFAULT_); return true; }
+          sub = int64_t{us} * 1000;
+        }
         if (sec < 0 || sub < 0 || sub >= 1000000000ll) { *out = Sys::fail(d::EINVAL_); return true; }
         if (sec > INT32_MAX / 1000) {
           timeout = INT32_MAX;
@@ -3198,6 +3229,10 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         *out = Sys::fail(d::EFAULT_);
         return true;
       }
+      if (a[3] && !vm::range_in_guest(a[2], a[3])) {
+        *out = Sys::fail(d::EFAULT_);
+        return true;
+      }
       constexpr uint32_t kRequired = 0x1u /*ATTR_CMN_NAME*/ | 0x80000000u /*RETURNED_ATTRS*/;
       if (al[2] || (al[1] & kRequired) != kRequired || (al[5] & kForkValidMask)) {
         *out = Sys::fail(d::EINVAL_);
@@ -3277,6 +3312,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
     }
     case B_getxattr: case B_fgetxattr: {
       // (path|fd, name, value, size, position, options)
+      if (a[2] && a[3] && !vm::range_in_guest(a[2], a[3])) { *out = Sys::fail(d::EFAULT_); return true; }
       char nm[256];
       if ((e = xattr_name(gstr(a[1]), nm, sizeof nm))) { *out = Sys::fail(e); return true; }
       ssize_t r;
@@ -3291,6 +3327,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       return true;
     }
     case B_setxattr: case B_fsetxattr: {
+      if (a[2] && a[3] && !vm::range_in_guest(a[2], a[3])) { *out = Sys::fail(d::EFAULT_); return true; }
       char nm[256];
       if ((e = xattr_name(gstr(a[1]), nm, sizeof nm))) { *out = Sys::fail(e); return true; }
       // decmpfs's attribute, as on a file system without it (XNU: ENOTSUP): nothing here
@@ -3469,7 +3506,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       return true;
     }
     case B_getlogin:
-      if (a[0] && a[1] >= 5) memcpy(gp<char>(a[0]), "root", 5);
+      if (a[0] && a[1] >= 5 && !copy_out(a[0], "root", 5)) { *out = Sys::fail(d::EFAULT_); return true; }
       *out = Sys::ok();
       return true;
     case B_getpriority:
