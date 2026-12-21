@@ -1516,7 +1516,7 @@ Sys do_fcntl(const uint64_t* a) {
       if (!arg) return Sys::fail(d::EINVAL_);
       struct DarwinFileSigs {
         int64_t fs_file_start;
-        uint64_t fs_blob_start;
+        uint64_t fs_blob_start;  // file offset relative to fs_file_start
         uint64_t fs_blob_size;
       };
       DarwinFileSigs fsig{};
@@ -1525,22 +1525,11 @@ Sys do_fcntl(const uint64_t* a) {
       struct stat st;
       if (fstat(fd, &st) != 0) return Sys::fail(d::err(errno));
       if (!S_ISREG(st.st_mode)) return Sys::fail(d::EINVAL_);
-      std::vector<uint8_t> detached;
-      const uint8_t* blob_ptr = nullptr;
-      size_t blob_sz = 0;
-      if (fsig.fs_blob_start != 0) {
-        if (fsig.fs_blob_size < 12 || fsig.fs_blob_size > codesign_parse::kMaxSigBytes)
-          return Sys::fail(d::EINVAL_);
-        detached.resize(static_cast<size_t>(fsig.fs_blob_size));
-        if (!copy_in(detached.data(), fsig.fs_blob_start, detached.size()))
-          return Sys::fail(d::EFAULT_);
-        blob_ptr = detached.data();
-        blob_sz = detached.size();
-      }
       uint64_t covered_end = 0;
       if (!codesign_parse::signed_range_for_dyld_sim(
               fd, static_cast<uint64_t>(fsig.fs_file_start),
-              static_cast<uint64_t>(st.st_size), &covered_end, blob_ptr, blob_sz)) {
+              static_cast<uint64_t>(st.st_size), &covered_end,
+              fsig.fs_blob_start, fsig.fs_blob_size)) {
         return Sys::fail(d::EINVAL_);
       }
       const int64_t out_end = static_cast<int64_t>(covered_end);

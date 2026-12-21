@@ -378,14 +378,15 @@ inline bool parse_macho_signature(int fd, ParsedSig* s, bool eager_cdhash = true
   return ok;
 }
 
-// Validates a Mach-O slice and its embedded or detached CS_SuperBlob for
-// F_ADDFILESIGS_FOR_DYLD_SIM. On success, sets *covered_end_out to the end of
-// the signed range relative to the Mach-O slice (the LC_CODE_SIGNATURE offset /
-// CodeDirectory codeLimit) and returns true. Invalid signatures return false.
+// Validates a Mach-O slice and its embedded CS_SuperBlob for
+// F_ADDFILESIGS_FOR_DYLD_SIM. `sig_offset` and `sig_size` are the caller's
+// `fs_blob_start` (byte offset relative to `slice_offset`) and `fs_blob_size`.
+// On success, sets *covered_end_out to the end of the signed range relative to
+// the Mach-O slice (the CodeDirectory codeLimit) and returns true.
 inline bool signed_range_for_dyld_sim(int fd, uint64_t slice_offset, uint64_t file_size,
                                       uint64_t* covered_end_out,
-                                      const uint8_t* detached_blob = nullptr,
-                                      size_t detached_size = 0) {
+                                      uint64_t sig_offset = 0,
+                                      uint64_t sig_size = 0) {
   if (covered_end_out) *covered_end_out = 0;
   if (fd < 0 || !covered_end_out || slice_offset >= file_size) return false;
   const uint64_t slice_avail = file_size - slice_offset;
@@ -422,26 +423,28 @@ inline bool signed_range_for_dyld_sim(int fd, uint64_t slice_offset, uint64_t fi
   if (!found_sig || dataoff < 32 + sz || datasize < 12 || datasize > kMaxSigBytes) return false;
   if (uint64_t{dataoff} > slice_avail || uint64_t{datasize} > slice_avail - dataoff) return false;
 
-  const uint8_t* blob = detached_blob;
-  size_t blob_size = detached_size;
-  uint8_t* owned = nullptr;
-  if (!blob) {
-    owned = static_cast<uint8_t*>(malloc(datasize));
-    if (!owned) return false;
-    if (!pread_all(fd, owned, datasize, slice_offset + dataoff)) {
-      free(owned);
-      return false;
-    }
-    blob = owned;
-    blob_size = datasize;
-  } else if (blob_size < 12 || blob_size > kMaxSigBytes) {
+  // When the caller supplies fs_blob_start/fs_blob_size, validate they match
+  // the slice's LC_CODE_SIGNATURE file range within the descriptor.
+  if (sig_offset != 0 || sig_size != 0) {
+    if (sig_offset < 32 + sz || sig_size < 12 || sig_size > kMaxSigBytes) return false;
+    if (sig_offset > slice_avail || sig_size > slice_avail - sig_offset) return false;
+    if (sig_offset != uint64_t{dataoff} || sig_size > uint64_t{datasize}) return false;
+  }
+  const uint64_t read_off = (sig_offset != 0 || sig_size != 0) ? sig_offset : uint64_t{dataoff};
+  const uint32_t read_sz =
+      (sig_offset != 0 || sig_size != 0) ? static_cast<uint32_t>(sig_size) : datasize;
+
+  uint8_t* blob = static_cast<uint8_t*>(malloc(read_sz));
+  if (!blob) return false;
+  if (!pread_all(fd, blob, read_sz, slice_offset + read_off)) {
+    free(blob);
     return false;
   }
 
   bool ok = false;
   if (be32(blob) == 0xfade0cc0u) {  // CSMAGIC_EMBEDDED_SIGNATURE
     const uint32_t slen = be32(blob + 4);
-    if (slen >= 12 && slen <= blob_size) {
+    if (slen >= 12 && slen <= read_sz) {
       uint32_t count = be32(blob + 8);
       const uint32_t max_count = (slen - 12) / 8;
       if (count <= max_count) {
@@ -465,7 +468,7 @@ inline bool signed_range_for_dyld_sim(int fd, uint64_t slice_offset, uint64_t fi
       }
     }
   }
-  free(owned);
+  free(blob);
   return ok;
 }
 
