@@ -220,7 +220,8 @@ class BinParser {
     pos_ += 4;
     return true;
   }
-  bool one(Value* v, bool* end) {
+  bool one(Value* v, bool* end, int depth = 0) {
+    if (depth > 64) return false;
     uint32_t key;
     if (!word(&key)) return false;
     uint32_t type = key & 0x7F000000u, len = key & 0x00FFFFFFu;
@@ -236,15 +237,15 @@ class BinParser {
           if (v->t == Value::kDict) {
             Value k;
             bool ke;
-            if (!one(&k, &ke)) return false;
+            if (!one(&k, &ke, depth + 1)) return false;
             Value val;
-            if (!one(&val, &e)) return false;
+            if (!one(&val, &e, depth + 1)) return false;
             std::string ks = k.s;
             if (k.t == Value::kString && !ks.empty() && ks.back() == 0) ks.pop_back();
             v->dict.emplace_back(ks, std::move(val));
           } else {
             Value val;
-            if (!one(&val, &e)) return false;
+            if (!one(&val, &e, depth + 1)) return false;
             v->arr.push_back(std::move(val));
           }
         }
@@ -2132,17 +2133,23 @@ class Reader {
   uint32_t u32() { uint32_t v; memcpy(&v, p_, 4); p_ += 4; return v; }
   uint64_t u64() { uint64_t v; memcpy(&v, p_, 8); p_ += 8; return v; }
   std::string cstr() {  // c_string[*:N]: offset, count, bytes (count includes the NUL)
+    if (end_ - p_ < 8) { p_ = end_; return {}; }
     u32();
     uint32_t n = u32();
+    const uint64_t padded = (uint64_t{n} + 3) & ~uint64_t{3};
+    if (static_cast<uint64_t>(end_ - p_) < n) { p_ = end_; return {}; }
     std::string s(reinterpret_cast<const char*>(p_), n);
-    p_ += (n + 3) & ~3u;
+    p_ += padded <= static_cast<uint64_t>(end_ - p_) ? padded : static_cast<uint64_t>(end_ - p_);
     while (!s.empty() && s.back() == 0) s.pop_back();
     return s;
   }
   std::string inband() {
+    if (end_ - p_ < 4) { p_ = end_; return {}; }
     uint32_t n = u32();
+    const uint64_t padded = (uint64_t{n} + 3) & ~uint64_t{3};
+    if (static_cast<uint64_t>(end_ - p_) < n) { p_ = end_; return {}; }
     std::string s(reinterpret_cast<const char*>(p_), n);
-    p_ += (n + 3) & ~3u;
+    p_ += padded <= static_cast<uint64_t>(end_ - p_) ? padded : static_cast<uint64_t>(end_ - p_);
     return s;
   }
   void scalars(std::span<uint64_t> values) {
@@ -5499,6 +5506,7 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       if (rq.id == 2889) {
         uint64_t buf = rd.u64(), bufsize = rd.u64();
         if (buf && bufsize >= bytes.size()) {
+          if (!vm::range_in_guest(buf, bytes.size())) { out.ret = kIOReturnBadArgument; return true; }
           memcpy(reinterpret_cast<void*>(buf), bytes.data(), bytes.size());
           ool_reply(out, {});
           out.u64(bytes.size());
@@ -5531,6 +5539,7 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       if (rq.id == 2888) {
         uint64_t buf = rd.u64(), bufsize = rd.u64();
         if (buf && bufsize >= bytes.size()) {
+          if (!vm::range_in_guest(buf, bytes.size())) { out.ret = kIOReturnBadArgument; return true; }
           memcpy(reinterpret_cast<void*>(buf), bytes.data(), bytes.size());
           ool_reply(out, {});
           out.u64(bytes.size());
