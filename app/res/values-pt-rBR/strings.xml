@@ -69,7 +69,7 @@
     <string name="phantom_adb_verify">Já usou ADB? Verifique o limite abaixo. Se aparecer max_phantom_processes=2147483647, toque em “%1$s” abaixo mesmo que o aviso continue. Caso contrário, siga os passos para remover o limite.</string>
     <string name="phantom_not_needed">Esta versão do Android não tem esse limite.</string>
     <string name="phantom_how_settings">Ative <b>Desativar restrições de processos filhos</b> nas Opções do desenvolvedor e depois volte.</string>
-    <string name="phantom_how_devoptions">As Opções do desenvolvedor estão ocultas. Abra <b>Sobre o telefone</b> e toque em <b>Número da versão</b> (em alguns telefones: a versão do sistema) sete vezes, depois volte.</string>
+    <string name="phantom_how_devoptions">Toque no botão abaixo. Em <b>Sobre o telefone</b>, encontre <b>Número da versão</b> (geralmente no final; na Samsung, em Informações do software; em alguns telefones: a versão do sistema) e toque sete vezes. O Android pode pedir seu PIN. Depois volte aqui para a etapa 2.</string>
     <string name="phantom_how_adb">Nesta versão do Android, o limite só pode ser removido de um computador, com ADB (depuração USB ativada). Execute:</string>
     <string name="phantom_how_adb_fallback">Se o seu telefone não tiver essa opção, remova o limite de um computador com ADB:</string>
     <string name="phantom_open_devoptions">Abrir Opções do desenvolvedor</string>
