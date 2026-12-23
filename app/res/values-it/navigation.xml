@@ -22,4 +22,7 @@
     <string name="nav_back">Indietro</string>
     <string name="nav_switcher">Selettore app</string>
     <string name="nav_output">Uscita multimediale Android</string>
+    <string name="nav_pin">Fissa schermo (blocca gesti Android)</string>
+    <string name="nav_unpin">Sblocca schermo</string>
+    <string name="nav_pin_unavailable">Attiva prima il blocco app nelle impostazioni di sicurezza di Android</string>
 </resources>
