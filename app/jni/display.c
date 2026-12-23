@@ -1091,17 +1091,22 @@ static void serve(int fd) {
     if (n <= 0) break;
     int fence = -1;
     size_t descriptors = 0;
+    int bad_cmsg = 0;
     for (struct cmsghdr* c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
       if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+      if (c->cmsg_len < CMSG_LEN(0)) {
+        bad_cmsg = 1;
+        continue;
+      }
       int count = (int)((c->cmsg_len - CMSG_LEN(0)) / sizeof(int));
-      descriptors += count;
+      descriptors += (size_t)count;
       for (int i = 0; i < count; ++i) {
         int got;
         memcpy(&got, CMSG_DATA(c) + i * sizeof(int), sizeof got);
         if (fence < 0) fence = got; else close(got);
       }
     }
-    if (n != (ssize_t)sizeof p || (msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC))) {
+    if (n != (ssize_t)sizeof p || bad_cmsg || (msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC))) {
       if (fence >= 0) close(fence);
       break;
     }
