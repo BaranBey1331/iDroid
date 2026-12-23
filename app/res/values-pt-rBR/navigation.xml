@@ -22,4 +22,7 @@
     <string name="nav_back">Voltar</string>
     <string name="nav_switcher">Alternador de apps</string>
     <string name="nav_output">Saída de mídia do Android</string>
+    <string name="nav_pin">Fixar tela (bloquear gestos do Android)</string>
+    <string name="nav_unpin">Desafixar tela</string>
+    <string name="nav_pin_unavailable">Ative primeiro a fixação de apps nas configurações de segurança do Android</string>
 </resources>
