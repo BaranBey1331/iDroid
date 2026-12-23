@@ -134,12 +134,29 @@ struct Received {
     msg.msg_control = control;
     msg.msg_controllen = sizeof control;
     ssize_t n;
-    do n = recvmsg(socket, &msg, flags); while (n < 0 && errno == EINTR);
+    do n = recvmsg(socket, &msg, flags | MSG_CMSG_CLOEXEC); while (n < 0 && errno == EINTR);
     if (n < 0) return false;
-    auto* c = CMSG_FIRSTHDR(&msg);
-    if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
-      memcpy(fds, CMSG_DATA(c), c->cmsg_len - CMSG_LEN(0));
-    if (n == sizeof packet && !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC))) return true;
+    bool cmsg_overflow = false;
+    for (auto* c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+      if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+      if (c->cmsg_len < CMSG_LEN(0)) {
+        cmsg_overflow = true;
+        continue;
+      }
+      const size_t bytes = c->cmsg_len - CMSG_LEN(0);
+      const size_t count = bytes / sizeof(int);
+      for (size_t i = 0; i < count; ++i) {
+        int fd = -1;
+        memcpy(&fd, CMSG_DATA(c) + i * sizeof(int), sizeof fd);
+        if (i < 2 && fds[i] < 0) {
+          fds[i] = fd;
+        } else if (fd >= 0) {
+          close(fd);
+          cmsg_overflow = true;
+        }
+      }
+    }
+    if (n == sizeof packet && !cmsg_overflow && !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC))) return true;
     errno = n ? EMSGSIZE : EPIPE;
     return false;
   }
