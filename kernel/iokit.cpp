@@ -418,6 +418,11 @@ class XmlParser {
   }
   std::string text() {
     size_t e = s_.find('<', p_);
+    if (e == std::string::npos) {
+      std::string t = s_.substr(p_);
+      p_ = s_.size();
+      return t;
+    }
     std::string t = s_.substr(p_, e - p_);
     p_ = e;
     std::string r;
@@ -426,12 +431,15 @@ class XmlParser {
         if (!t.compare(i, 4, "&lt;")) { r += '<'; i += 3; continue; }
         if (!t.compare(i, 4, "&gt;")) { r += '>'; i += 3; continue; }
         if (!t.compare(i, 5, "&amp;")) { r += '&'; i += 4; continue; }
+        if (!t.compare(i, 6, "&quot;")) { r += '"'; i += 5; continue; }
+        if (!t.compare(i, 6, "&apos;")) { r += '\''; i += 5; continue; }
       }
       r += t[i];
     }
     return r;
   }
-  bool value(Value* v) {
+  bool value(Value* v, int depth = 0) {
+    if (depth > 64) return false;
     std::string name;
     bool close, empty;
     if (!tag(&name, &close, &empty) || close) return false;
@@ -444,26 +452,41 @@ class XmlParser {
         std::string n2;
         bool c2, e2;
         if (!tag(&n2, &c2, &e2)) return false;
-        if (c2) return true;
+        if (c2) return n2 == name;
         if (v->t == Value::kDict) {
-          if (n2 != "key") return false;
+          if (n2 != "key" || e2) return false;
           std::string k = text();
-          tag(&n2, &c2, &e2);
+          if (!tag(&n2, &c2, &e2) || !c2 || n2 != "key") return false;
           Value val;
-          if (!value(&val)) return false;
+          if (!value(&val, depth + 1)) return false;
           v->dict.emplace_back(k, std::move(val));
         } else {
           p_ = save;
           Value val;
-          if (!value(&val)) return false;
+          if (!value(&val, depth + 1)) return false;
           v->arr.push_back(std::move(val));
         }
       }
     }
     std::string t = empty ? std::string() : text();
-    if (!empty) { std::string n2; bool c2, e2; tag(&n2, &c2, &e2); }
+    if (!empty) {
+      std::string n2;
+      bool c2, e2;
+      if (!tag(&n2, &c2, &e2) || !c2 || n2 != name) return false;
+    }
     if (name == "string") { v->t = Value::kString; v->s = t; return true; }
-    if (name == "integer") { v->t = Value::kNumber; v->num = strtoull(t.c_str(), nullptr, 0); return true; }
+    if (name == "integer") {
+      if (t.empty()) return false;
+      char* end = nullptr;
+      errno = 0;
+      const uint64_t num = strtoull(t.c_str(), &end, 0);
+      if (end == t.c_str() || errno == ERANGE ||
+          t.find_first_not_of(" \t\r\n", static_cast<size_t>(end - t.c_str())) != std::string::npos)
+        return false;
+      v->t = Value::kNumber;
+      v->num = num;
+      return true;
+    }
     if (surface_ && name == "real") {
       char* end;
       const double number = strtod(t.c_str(), &end);
