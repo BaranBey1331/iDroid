@@ -2758,7 +2758,8 @@ Sys socket_message(int fd, uint64_t addr, int flags, bool receive) {
   }
   auto close_raw_rights = [&] {
     for (cmsghdr* c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
-      if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
+      if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
+          c->cmsg_len >= CMSG_LEN(0)) {
         size_t n = (c->cmsg_len - CMSG_LEN(0)) / sizeof(int);
         const int* fds = reinterpret_cast<const int*>(CMSG_DATA(c));
         for (size_t i = 0; i < n; ++i) close(fds[i]);
