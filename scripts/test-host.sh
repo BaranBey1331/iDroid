@@ -33,6 +33,7 @@ PREBUILT_TESTS="
   scalertest
   scalertransfertest
   semtest
+  sysvsemtest
   stattest
   threadinfotest
   torchtest
@@ -79,6 +80,7 @@ HOST_TESTS="
   signtest
   sigpendingtest
   semtest
+  sysvsemtest
   codesigntest
   vmforktest
   knownfiletest
@@ -217,6 +219,7 @@ if [ -x "$CXX" ]; then
   link_test waittest       tests/host/waittest.cpp "$OBJ/shm.o" "$OBJ/counter.o"
   link_test rlimittest     tests/host/rlimittest.cpp "$OBJ/rlimit.o"
   link_test semtest        tests/host/semtest.cpp "$OBJ/sem.o" "$OBJ/shm.o"
+  link_test sysvsemtest    tests/host/sysvsemtest.cpp "$OBJ/sysv_sem.o" "$OBJ/shm.o" "$OBJ/counter.o" "$OBJ/darwin.o"
   link_test pathtest       tests/host/pathtest.cpp "$OBJ/path.o" "$OBJ/darwin.o"
   link_test credtest       tests/host/credtest.cpp "$OBJ/cred.o"
   link_test bluetoothtest  tests/host/bluetoothtest.cpp kernel/bluetooth.cpp
