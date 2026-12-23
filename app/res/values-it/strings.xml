@@ -428,7 +428,7 @@
     <string name="settings_right_edge_home_on">Scorrere dal bordo destro di Android preme il tasto Home di iOS invece di essere inviato a iOS</string>
     <string name="settings_right_edge_home_off">Gli scorrimenti dal bordo destro sono esclusi da Indietro di Android e inoltrati a iOS</string>
     <string name="settings_pin_screen">Fissa schermo per bloccare i gesti Android</string>
-    <string name="settings_pin_screen_on">Richiede il blocco schermo di Android all’apertura, bloccando gli scorrimenti per Home, Recenti e tendina delle notifiche di Android</string>
+    <string name="settings_pin_screen_on">Richiede il blocco dell’app all’apertura, bloccando gli scorrimenti per Home, Recenti e tendina delle notifiche di Android</string>
     <string name="settings_pin_screen_off">I gesti di sistema di Android restano attivi sui bordi superiore e inferiore</string>
     <string name="settings_background_audio">Riproduci in background</string>
     <string name="settings_background_audio_detail">iOS continua a riprodurre dopo che esci da iDroid o blocchi lo schermo, con controlli nella notifica e sull’auricolare.</string>
