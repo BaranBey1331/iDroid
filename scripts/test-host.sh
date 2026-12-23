@@ -26,6 +26,7 @@ PREBUILT_TESTS="
   keventdeletetest
   keventservicetest
   locktest
+  objectlisttest
   pathtest
   proclifecycle
   procsignaltest
@@ -89,6 +90,7 @@ HOST_TESTS="
   framepacetest
   swapimagestest
   peerwatchtest
+  objectlisttest
   keventidletest
   signalkevtest
   keventdeletetest
@@ -261,6 +263,7 @@ if [ -x "$CXX" ]; then
   link_test framepacetest  tests/host/framepacetest.cpp
   link_test swapimagestest tests/host/swapimagestest.cpp
   link_test peerwatchtest  tests/host/peerwatchtest.cpp
+  link_test objectlisttest tests/host/objectlisttest.cpp
   link_test tsdtest        tests/host/tsdtest.cpp
   link_test pacgatest      tests/host/pacgatest.cpp kernel/pacga.cpp
   link_test keventidletest tests/host/keventidletest.cpp "$OBJ/kevent.o" "$OBJ/commpage.o" "$OBJ/counter.o" "$OBJ/darwin.o" "$OBJ/shm.o" "$OBJ/log.o"
