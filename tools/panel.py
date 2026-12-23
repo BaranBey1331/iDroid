@@ -49,6 +49,9 @@ def recv_exact(s, n):
     return bytes(buf)
 
 
+MAX_FRAME_BYTES = 64 << 20
+
+
 def read_message(s):
     """Read frames and power, skipping peripheral requests this viewer cannot serve."""
     magic, a, b, c = struct.unpack("<4I", recv_exact(s, 16))
@@ -56,8 +59,12 @@ def read_message(s):
         magic, a, b, c = struct.unpack("<4I", recv_exact(s, 16))
     if magic == POWER:
         return "power", bool(a)
-    assert magic == FRAME, hex(magic)
-    return "frame", (a, b, c, recv_exact(s, a * b * 4))
+    if magic != FRAME:
+        raise ValueError(f"unexpected panel message magic: {magic:#x}")
+    size = a * b * 4
+    if a == 0 or b == 0 or size > MAX_FRAME_BYTES:
+        raise ValueError(f"invalid panel frame dimensions: {a}x{b}")
+    return "frame", (a, b, c, recv_exact(s, size))
 
 
 class Frames(threading.Thread):
@@ -197,7 +204,7 @@ def _listen(s, path, seconds):
     import wave
 
     magic, rate, channels, bits = struct.unpack("<4I", recv_exact(s, 16))
-    if magic != AUDIO or bits not in (16, 32):
+    if magic != AUDIO or bits not in (16, 32) or rate == 0 or channels == 0:
         sys.exit("not the audio link")
     frame = channels * bits // 8
     total = int(seconds * rate) * frame

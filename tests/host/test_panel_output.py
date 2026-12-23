@@ -68,6 +68,41 @@ class OutputDirectoryTest(unittest.TestCase):
             frames.return_value.closed = False
             panel.main(["wake"])
 
+    def test_read_message_rejects_bad_magic_and_dimensions(self):
+        import struct
+
+        class FakeSock:
+            def __init__(self, data):
+                self.data = bytearray(data)
+
+            def recv(self, n):
+                out = bytes(self.data[:n])
+                del self.data[:n]
+                return out
+
+        with self.assertRaises(ValueError):
+            panel.read_message(FakeSock(struct.pack("<4I", 0x12345678, 1, 1, 0)))
+        with self.assertRaises(ValueError):
+            panel.read_message(FakeSock(struct.pack("<4I", panel.FRAME, 0, 10, 0)))
+        with self.assertRaises(ValueError):
+            panel.read_message(FakeSock(struct.pack("<4I", panel.FRAME, 10000, 10000, 0)))
+
+    def test_listen_rejects_zero_rate_or_channels(self):
+        import struct
+
+        class FakeSock:
+            def __init__(self, data):
+                self.data = bytearray(data)
+
+            def recv(self, n):
+                out = bytes(self.data[:n])
+                del self.data[:n]
+                return out
+
+        for rate, channels in ((0, 2), (48000, 0)):
+            with self.assertRaises(SystemExit):
+                panel._listen(FakeSock(struct.pack("<4I", panel.AUDIO, rate, channels, 16)), "out.wav", 0.1)
+
 
 if __name__ == "__main__":
     unittest.main()
