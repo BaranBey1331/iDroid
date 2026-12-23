@@ -1545,7 +1545,10 @@ Sys do_fcntl(const uint64_t* a) {
       if (cmd == 97 && arg) {
         // fsignatures_t.fs_file_start <- end of the signed range: say the whole file
         struct stat st;
-        if (fstat(fd, &st) == 0) memcpy(gp<uint8_t>(arg), &st.st_size, 8);
+        if (fstat(fd, &st) == 0) {
+          const int64_t size = static_cast<int64_t>(st.st_size);
+          if (!copy_out(arg, &size, sizeof size)) return Sys::fail(d::EFAULT_);
+        }
       }
       return Sys::ok();
     case 83: {  // F_ADDFILESIGS_FOR_DYLD_SIM: dyld_sim hands over its signature and reads back
