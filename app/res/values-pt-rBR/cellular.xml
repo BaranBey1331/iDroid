@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Sinal móvel</string>
     <string name="cellular_status_detail">Mostra o sinal, a operadora e o tipo de rede deste telefone na barra de status do iOS. Apenas exibição. A ativação entra em vigor na próxima inicialização do iOS.</string>
