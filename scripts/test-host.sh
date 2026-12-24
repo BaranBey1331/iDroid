@@ -17,6 +17,7 @@ sh tests/host/triagelogtest.sh
 PREBUILT_TESTS="
   bluetoothaudiotest
   bluetoothtest
+  bsdproctest
   credtest
   deviceidtest
   displaygeometrytest
@@ -57,6 +58,7 @@ HOST_TESTS="
   socktest
   netiftest
   stattest
+  bsdproctest
   xattrtest
   pkgspawntest
   bundletest
@@ -206,7 +208,7 @@ if [ -x "$CXX" ]; then
   # Compile each shared kernel source once in parallel, then build all host tests in parallel.
   # --gc-sections: each test calls into the kernel's own files and drops what it does not use.
   KFLAGS="--target=aarch64-linux-android33 -std=gnu++20 -O2 -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -pthread"
-  for k in bsd_aio bsd_fd bsd_fs bsd_lock bsd_net cellular commpage counter cred darwin device_id diskimage fileport hostlink \
+  for k in bsd_aio bsd_fd bsd_fs bsd_lock bsd_net bsd_proc cellular commpage counter cred darwin device_id diskimage fileport hostlink \
            identity iokit iosurface ipc kevent log memobj mig path proc rlimit sandbox scaler sem sensors shm signals \
            sysv_sem torch vm wifi; do
     # shellcheck disable=SC2086
@@ -226,6 +228,7 @@ if [ -x "$CXX" ]; then
   link_test rlimittest     tests/host/rlimittest.cpp "$OBJ/rlimit.o"
   link_test semtest        tests/host/semtest.cpp "$OBJ/sem.o" "$OBJ/shm.o"
   link_test sysvsemtest    tests/host/sysvsemtest.cpp "$OBJ/sysv_sem.o" "$OBJ/shm.o" "$OBJ/counter.o" "$OBJ/darwin.o"
+  link_test bsdproctest    tests/host/bsdproctest.cpp "$OBJ/bsd_proc.o"
   link_test pathtest       tests/host/pathtest.cpp "$OBJ/path.o" "$OBJ/darwin.o"
   link_test credtest       tests/host/credtest.cpp "$OBJ/cred.o"
   link_test bluetoothtest  tests/host/bluetoothtest.cpp kernel/bluetooth.cpp

@@ -30,6 +30,7 @@ EXPECTED_HOST_ORDER = [
     "socktest",
     "netiftest",
     "stattest",
+    "bsdproctest",
     "xattrtest",
     "pkgspawntest",
     "bundletest",
