@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Host test of the battery gauge (kernel/battery.cpp): enabled state, wait timeout
-// and wakeup on first report, full_charge estimation and invalid-value guards,
-// IOKit interest notification payload layout, multi-client delivery, automatic
-// removal of dead notifiers, and fork reset hooks.
+// and prompt wakeup on first report, full_charge estimation and independent invalid-
+// value guards, IOKit interest notification payload layout, multi-client delivery,
+// automatic removal of dead notifiers, and fork isolation in a child process.
 //   scripts/test-host.sh
 #include <pthread.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <chrono>
@@ -133,18 +135,29 @@ int main() {
   auto past = std::chrono::steady_clock::now() - std::chrono::milliseconds(10);
   check(!battery::wait_for_report_until(past), "wait_for_report_until times out on past deadline");
 
-  // wait_for_report_until wakes promptly on first report.
+  // wait_for_report_until wakes promptly on first report (well before the 2s deadline).
+  std::atomic<bool> waiter_started{false};
   std::atomic<bool> waited_ok{false};
+  std::atomic<int64_t> wait_ms{-1};
   std::thread waiter([&] {
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    waited_ok.store(battery::wait_for_report_until(deadline));
+    auto start = std::chrono::steady_clock::now();
+    auto deadline = start + std::chrono::seconds(2);
+    waiter_started.store(true, std::memory_order_release);
+    bool ok = battery::wait_for_report_until(deadline);
+    wait_ms.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - start)
+                      .count(),
+                  std::memory_order_release);
+    waited_ok.store(ok, std::memory_order_release);
   });
+  while (!waiter_started.load(std::memory_order_acquire)) std::this_thread::yield();
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
   battery::Report r1{50, battery::kStatusCharging, 1, 1, 310, 4100, 1200, 2250, 42};
   battery::report(r1);
   waiter.join();
-  check(waited_ok.load(), "wait_for_report_until wakes on first report");
+  check(waited_ok.load() && wait_ms.load() < 1000,
+        "wait_for_report_until wakes promptly on first report before timeout");
 
   check(battery::current(&out, &full), "current() succeeds after first report");
   check(out.percent == 50 && out.status == battery::kStatusCharging && out.plugged == 1 &&
@@ -152,11 +165,21 @@ int main() {
         "current() returns exact report fields");
   check(full == 4500, "full_charge computed as charge * 100 / percent (4500 mAh)");
 
-  // Unknown charge (-1) or percent (0) must preserve previous full_charge without dividing by zero.
-  battery::Report r_unknown{0, 0, 0, 1, 300, 3900, -500, -1, 42};
-  battery::report(r_unknown);
+  // Test each full_charge guard independently so neither can mask the other.
+  battery::Report r_unknown_charge{60, battery::kStatusCharging, 1, 1, 300, 4000, 500, -1, 42};
+  battery::report(r_unknown_charge);
+  check(battery::current(&out, &full) && out.percent == 60 && full == 4500,
+        "unknown charge (-1) with positive percent preserves previous full_charge");
+
+  battery::Report r_zero_charge{60, battery::kStatusCharging, 1, 1, 300, 4000, 500, 0, 42};
+  battery::report(r_zero_charge);
+  check(battery::current(&out, &full) && out.charge == 0 && full == 4500,
+        "zero charge with positive percent preserves previous full_charge");
+
+  battery::Report r_zero_pct{0, 0, 0, 1, 300, 3900, -500, 2000, 42};
+  battery::report(r_zero_pct);
   check(battery::current(&out, &full) && out.percent == 0 && full == 4500,
-        "unknown charge / zero percent preserves previous full_charge");
+        "zero percent with positive charge preserves previous full_charge");
 
   // Interest creation failure returns 0 cleanly.
   g_fail_create = true;
@@ -186,8 +209,9 @@ int main() {
     std::lock_guard<std::mutex> hold(g_ipc_lock);
     bool seen_n1 = false, seen_n2 = false;
     for (const auto& s : g_sent) {
-      check(s.msg_id == kOSNotificationMessageID && s.body.size() == sizeof(InterestBody),
-            "notification msg_id and 84-byte body size match ABI");
+      bool size_ok = s.msg_id == kOSNotificationMessageID && s.body.size() == sizeof(InterestBody);
+      check(size_ok, "notification msg_id and 84-byte body size match ABI");
+      if (s.body.size() != sizeof(InterestBody)) continue;
       InterestBody body{};
       memcpy(&body, s.body.data(), sizeof body);
       check(body.content_size == 12 && body.notification_type == kIOServiceMessageNotificationType &&
@@ -224,15 +248,40 @@ int main() {
     check(g_sent.size() == 1 && g_sent[0].notifier == n2, "dropped client is not notified again");
   }
 
-  // Fork hooks: child clears client list and can register fresh clients.
+  // Real fork() isolation: child loses the parent's watcher thread, clears inherited
+  // clients via after_fork(true), and receives only its own freshly registered notifier.
   clear_sent();
+  fflush(stdout);
+  fflush(stderr);
   battery::before_fork();
-  battery::after_fork(true);
-  uint64_t n3 = battery::add_interest(3, refs_a, 100);
-  check(n3 != 0, "add_interest succeeds after after_fork(true)");
-  battery::Report r5{100, battery::kStatusFull, 1, 1, 300, 4350, 0, 5000, 43};
-  battery::report(r5);
-  check(wait_for_sent(1), "post-fork client receives notification");
+  pid_t child = fork();
+  if (child < 0) {
+    battery::after_fork(false);
+    check(false, "fork() succeeded for child isolation test");
+  } else if (child == 0) {
+    battery::after_fork(true);
+    uint64_t refs_c[8] = {201, 202, 203, 204, 205, 206, 207, 208};
+    uint64_t n3 = battery::add_interest(3, refs_c, 100);
+    if (!n3) _exit(2);
+    battery::Report r5{100, battery::kStatusFull, 1, 1, 300, 4350, 0, 5000, 43};
+    battery::report(r5);
+    if (!wait_for_sent(1)) _exit(3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::lock_guard<std::mutex> hold(g_ipc_lock);
+    bool ok = g_sent.size() == 1 && g_sent[0].notifier == n3 && g_sent[0].body.size() == sizeof(InterestBody);
+    if (ok) {
+      InterestBody body{};
+      memcpy(&body, g_sent[0].body.data(), sizeof body);
+      ok = memcmp(body.refs, refs_c, sizeof refs_c) == 0;
+    }
+    _exit(ok ? 0 : 4);
+  } else {
+    battery::after_fork(false);
+    int status = 0;
+    pid_t wr = waitpid(child, &status, 0);
+    check(wr == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "forked child resets clients/watcher and delivers only to its fresh notifier");
+  }
 
   if (g_failures) {
     fprintf(stderr, "%d failure(s)\n", g_failures);
