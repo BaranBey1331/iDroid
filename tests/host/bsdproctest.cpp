@@ -76,8 +76,10 @@ namespace gpu {
 bool is_host_pidfd(int) { return false; }
 }  // namespace gpu
 
+static int g_internal_fd = -1;
+
 namespace fileport {
-bool is_internal_fd(int fd) { return fd == 900; }
+bool is_internal_fd(int fd) { return fd >= 0 && fd == g_internal_fd; }
 }  // namespace fileport
 
 namespace kevent {
@@ -351,21 +353,28 @@ void test_pidinfo() {
 }
 
 void test_fdinfo() {
-  check(call_proc(3, 100, 1, 900, nullptr, 0).err == d::EBADF_, "PIDFDINFO hides internal fd");
   check(call_proc(3, 100, 1, -1, nullptr, 0).err == d::EBADF_, "PIDFDINFO rejects negative fd");
 
   int pfd[2];
-  if (pipe(pfd) == 0) {
-    uint8_t pipe_info[24 + 160] = {};
-    auto r = call_proc(3, 100, 6, pfd[0], pipe_info, sizeof pipe_info);
-    uint32_t ftype = 0;
-    memcpy(&ftype, pipe_info + 16, 4);
-    check(!r.err && r.v0 == sizeof pipe_info && ftype == 6, "PROC_PIDFDPIPEINFO reports pipe");
-    check(call_proc(3, 100, 3, pfd[0], nullptr, 0).err == d::ENOTSOCK_, "socket flavor on pipe returns ENOTSOCK");
-    check(call_proc(3, 100, 1, pfd[0], nullptr, 0).err == d::EBADF_, "vnode flavor on pipe returns EBADF");
-    close(pfd[0]);
-    close(pfd[1]);
+  if (pipe(pfd) != 0) {
+    check(false, "pipe() succeeds for PIDFDINFO tests");
+    return;
   }
+  uint8_t pipe_info[24 + 160] = {};
+  auto r = call_proc(3, 100, 6, pfd[0], pipe_info, sizeof pipe_info);
+  uint32_t ftype = 0;
+  memcpy(&ftype, pipe_info + 16, 4);
+  check(!r.err && r.v0 == sizeof pipe_info && ftype == 6, "PROC_PIDFDPIPEINFO reports pipe");
+  check(call_proc(3, 100, 3, pfd[0], nullptr, 0).err == d::ENOTSOCK_, "socket flavor on pipe returns ENOTSOCK");
+  check(call_proc(3, 100, 1, pfd[0], nullptr, 0).err == d::EBADF_, "vnode flavor on pipe returns EBADF");
+
+  g_internal_fd = pfd[0];
+  check(call_proc(3, 100, 6, pfd[0], pipe_info, sizeof pipe_info).err == d::EBADF_,
+        "PIDFDINFO hides open internal fd");
+  g_internal_fd = -1;
+
+  close(pfd[0]);
+  close(pfd[1]);
 }
 
 void test_rusage_coalitions_and_misc() {
