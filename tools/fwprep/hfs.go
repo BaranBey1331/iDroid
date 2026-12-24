@@ -393,11 +393,11 @@ func hfsForkData(b []byte) (int64, uint32, []hfsExtent) {
 // forkType (0 data, 0xff resource).
 func (v *hfsVolume) fork(b []byte, id uint32, forkType uint8) *hfsFork {
 	size, blocks, ext := hfsForkData(b)
-	var have uint32
+	var have uint64
 	for _, e := range ext {
-		have += e.count
+		have += uint64(e.count)
 	}
-	if have < blocks && v.overflow != nil {
+	if have < uint64(blocks) && v.overflow != nil {
 		ext = append(ext, v.overflow[uint64(id)<<8|uint64(forkType)]...)
 	}
 	return &hfsFork{v: v, size: size, extents: ext}

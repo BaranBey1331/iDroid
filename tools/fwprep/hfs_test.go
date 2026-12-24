@@ -456,10 +456,10 @@ func TestHFSWalkLeavesRejectsMalformedNodes(t *testing.T) {
 	binary.BigEndian.PutUint32(cycleBuf[24:], 1)
 	binary.BigEndian.PutUint16(cycleBuf[32:], 512)
 	binary.BigEndian.PutUint32(cycleBuf[36:], 0xffffffff)
-	binary.BigEndian.PutUint32(cycleBuf[512:], 2)   // node 1 -> 2
-	cycleBuf[512+8] = 0xff                          // leaf
-	binary.BigEndian.PutUint32(cycleBuf[1024:], 1)  // node 2 -> 1
-	cycleBuf[1024+8] = 0xff                         // leaf
+	binary.BigEndian.PutUint32(cycleBuf[512:], 2)  // node 1 -> 2
+	cycleBuf[512+8] = 0xff                         // leaf
+	binary.BigEndian.PutUint32(cycleBuf[1024:], 1) // node 2 -> 1
+	cycleBuf[1024+8] = 0xff                        // leaf
 	cycleFork := &hfsFork{
 		v:       &hfsVolume{disk: bytes.NewReader(cycleBuf), size: int64(len(cycleBuf)), blockSize: 512},
 		size:    int64(len(cycleBuf)),
@@ -676,5 +676,25 @@ func TestHFSExtractPreventsCyclesAndSymlinkEscapes(t *testing.T) {
 	u.children[21] = []*hfsEntry{{id: 20, parent: 21, name: "dirA", folder: true}}
 	if got := u.need(map[string]bool{}); got != 12288 {
 		t.Fatalf("cyclic need() = %d; want 12288", got)
+	}
+}
+
+func TestHFSForkExtentSumOverflow(t *testing.T) {
+	b := make([]byte, 80)
+	be := binary.BigEndian
+	be.PutUint64(b[0:], 4096)
+	be.PutUint32(b[12:], 10)         // totalBlocks
+	be.PutUint32(b[16:], 1)          // ext[0].start
+	be.PutUint32(b[20:], 0x80000000) // ext[0].count
+	be.PutUint32(b[24:], 2)          // ext[1].start
+	be.PutUint32(b[28:], 0x80000001) // ext[1].count (sum wraps uint32 to 1 < 10)
+	v := &hfsVolume{
+		overflow: map[uint64][]hfsExtent{
+			uint64(42)<<8 | 0: {{start: 99, count: 5}},
+		},
+	}
+	f := v.fork(b, 42, 0)
+	if len(f.extents) != 2 {
+		t.Fatalf("expected 2 extents (no spurious overflow append), got %d", len(f.extents))
 	}
 }
