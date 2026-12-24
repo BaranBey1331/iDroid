@@ -4406,6 +4406,23 @@ auto test_compass_motion = []() {
     }
   }
 
+  {
+    // XmlParser boolean tag handling: self-closing, paired, and mismatched closing tags.
+    auto match_xml = [&](const char* xml) {
+      std::string body;
+      putCStr(body, xml);
+      return ask_port(2873, mig::Kobj::kIoMain, 0, body);
+    };
+    const char* kSelfClose = "<dict><key>IOPropertyMatch</key><dict><key>Whole</key><true/></dict></dict>";
+    const char* kPaired = "<dict><key>IOPropertyMatch</key><dict><key>Whole</key><true></true></dict></dict>";
+    const char* kMismatch = "<dict><key>IOPropertyMatch</key><dict><key>Whole</key><true></false></dict></dict>";
+    const char* kUnclosed = "<dict><key>IOPropertyMatch</key><dict><key>Whole</key><true></dict></dict>";
+    expect("xml self-closing boolean matches", match_xml(kSelfClose) != ~0ull, 1);
+    expect("xml paired boolean matches", match_xml(kPaired) != ~0ull, 1);
+    expect("xml mismatched boolean rejected", match_xml(kMismatch) == ~0ull, 1);
+    expect("xml unclosed boolean rejected", match_xml(kUnclosed) == ~0ull, 1);
+  }
+
   std::string rm = std::string("rm -rf ") + root;
   system(rm.c_str());
 

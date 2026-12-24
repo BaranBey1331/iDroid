@@ -443,7 +443,16 @@ class XmlParser {
     std::string name;
     bool close, empty;
     if (!tag(&name, &close, &empty) || close) return false;
-    if (name == "true" || name == "false") { v->t = Value::kBool; v->b = name == "true"; return true; }
+    if (name == "true" || name == "false") {
+      if (!empty) {
+        std::string n2;
+        bool c2, e2;
+        if (!tag(&n2, &c2, &e2) || !c2 || n2 != name) return false;
+      }
+      v->t = Value::kBool;
+      v->b = name == "true";
+      return true;
+    }
     if (name == "dict" || name == "array" || name == "set") {
       v->t = name == "dict" ? Value::kDict : name == "array" ? Value::kArray : Value::kSet;
       if (empty) return true;
