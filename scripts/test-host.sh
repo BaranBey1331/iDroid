@@ -104,6 +104,7 @@ HOST_TESTS="
   cputopotest
   iosurfacetest
   avcseektest
+  avctest
   carplaytouchtest
   videosurfacetest
   plainformtest
@@ -286,6 +287,7 @@ if [ -x "$CXX" ]; then
   link_test cputopotest    tests/host/cputopotest.cpp
   link_test iosurfacetest  tests/host/iosurfacetest.cpp "$OBJ/iosurface.o"
   link_test avcseektest     tests/host/avcseektest.cpp
+  link_test avctest         tests/host/avctest.cpp
   link_test carplaytouchtest tests/host/carplaytouchtest.cpp
   link_test videosurfacetest tests/host/videosurfacetest.cpp kernel/bsd.cpp "$OBJ/log.o"
   link_test plainformtest  tests/host/plainformtest.cpp

@@ -77,6 +77,7 @@ EXPECTED_HOST_ORDER = [
     "cputopotest",
     "iosurfacetest",
     "avcseektest",
+    "avctest",
     "carplaytouchtest",
     "videosurfacetest",
     "plainformtest",
