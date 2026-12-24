@@ -332,7 +332,6 @@ Sys do_aio_suspend(uint64_t list_addr, int nent, uint64_t timeout_addr, const Op
     bool any_pending = false;
     {
       shm::Hold h(g_lock);
-      if (!g_entry_end) return Sys::fail(d::EINVAL_);
       for (int i = 0; i < nent; ++i) {
         uint64_t p = ptrs[i];
         if (!p) continue;
