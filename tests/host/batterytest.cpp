@@ -281,12 +281,23 @@ int main() {
     pid_t wr = waitpid(child, &status, 0);
     check(wr == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
           "forked child resets clients/watcher and delivers only to its fresh notifier");
+    // Synchronize with the parent's detached watcher woken by the child's report(r5).
+    check(wait_for_sent(1), "parent watcher observes child's shared report");
+    {
+      std::lock_guard<std::mutex> hold(g_ipc_lock);
+      check(g_sent.size() == 1 && g_sent[0].notifier == n2,
+            "parent watcher notifies only its own surviving client");
+    }
   }
 
   if (g_failures) {
     fprintf(stderr, "%d failure(s)\n", g_failures);
-    return 1;
+    fflush(stdout);
+    fflush(stderr);
+    _exit(1);
   }
   puts("all battery tests passed");
-  return 0;
+  fflush(stdout);
+  fflush(stderr);
+  _exit(0);
 }
