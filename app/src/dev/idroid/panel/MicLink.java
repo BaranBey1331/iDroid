@@ -245,8 +245,11 @@ final class MicLink {
                     fade = 0;
                     int min = AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_MONO,
                             AudioFormat.ENCODING_PCM_16BIT);
+                    if (min <= 0) throw new IOException("AudioRecord.getMinBufferSize failed: " + min);
                     recorder = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 48000,
                             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 7680));
+                    if (recorder.getState() != AudioRecord.STATE_INITIALIZED)
+                        throw new IOException("AudioRecord failed to initialize");
                     if (worker != Thread.currentThread() || !enabled(panel)) return;
                     nextCheck = SystemClock.elapsedRealtime() + 100;
                     recorder.startRecording();
