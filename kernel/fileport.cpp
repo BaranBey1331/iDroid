@@ -137,8 +137,17 @@ struct Received {
     do n = recvmsg(socket, &msg, flags); while (n < 0 && errno == EINTR);
     if (n < 0) return false;
     auto* c = CMSG_FIRSTHDR(&msg);
-    if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
-      memcpy(fds, CMSG_DATA(c), c->cmsg_len - CMSG_LEN(0));
+    if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
+      if (c->cmsg_len >= CMSG_LEN(0)) {
+        const size_t nbytes = c->cmsg_len - CMSG_LEN(0);
+        if (nbytes <= sizeof fds) {
+          memcpy(fds, CMSG_DATA(c), nbytes);
+        } else {
+          errno = EMSGSIZE;
+          return false;
+        }
+      }
+    }
     if (n == sizeof packet && !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC))) return true;
     errno = n ? EMSGSIZE : EPIPE;
     return false;
