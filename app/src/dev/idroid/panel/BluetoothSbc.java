@@ -58,7 +58,7 @@ final class BluetoothSbc {
         while (true) {
             int total = 0;
             for (int n : need) if (n >= threshold + 1) total += Math.min(16, n - threshold + 1);
-            if (total > pool) break;
+            if (total > pool || total >= 256) break;
             --threshold;
         }
         left = pool;
