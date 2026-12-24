@@ -21,6 +21,7 @@ EXPECTED_HOST_ORDER = [
     "loaderheadertest",
     "pathtest",
     "credtest",
+    "darwintest",
     "proccredtest",
     "fdtest",
     "proclifecycle",
