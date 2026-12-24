@@ -83,6 +83,7 @@ EXPECTED_HOST_ORDER = [
     "surfaceexittest",
     "avcseektest",
     "avctest",
+    "bsdlocktest",
     "carplaytouchtest",
     "videosurfacetest",
     "plainformtest",
