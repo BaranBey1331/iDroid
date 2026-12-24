@@ -251,9 +251,13 @@ Sys operate(int id, uint64_t addr, int count) {
       auto values = s->values;
       std::array<int, kSems> undo{};
       bool has_undo = false;
+      // Validate all indices before simulating/blocking so a later invalid index
+      // cannot cause an earlier blocking op to sleep indefinitely.
+      for (int n = 0; n < count; ++n) {
+        if (ops[n].index >= s->info.count) return Sys::fail(kBadIndex);
+      }
       for (int n = 0; n < count; ++n) {
         const auto [index, delta, flags] = ops[n];
-        if (index >= s->info.count) return Sys::fail(kBadIndex);
         int next = values[index] + delta;
         if (next > kMax) return Sys::fail(d::ERANGE_);
         if (next < 0 || (!delta && next)) {
