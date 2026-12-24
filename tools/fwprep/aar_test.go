@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -400,5 +401,12 @@ func TestExtractOTAWaitsAfterWriteOnEarlyError(t *testing.T) {
 	}
 	if !finished.Load() {
 		t.Fatal("extractOTA returned while afterWrite goroutine was still running")
+	}
+}
+
+func TestAAReaderBlobWithoutCurrentEntry(t *testing.T) {
+	r := newAAReader(bytes.NewReader(nil))
+	if _, _, err := r.Blob("DAT"); err == nil || !strings.Contains(err.Error(), "no current entry") {
+		t.Fatalf("Blob() error = %v; want no current entry error", err)
 	}
 }

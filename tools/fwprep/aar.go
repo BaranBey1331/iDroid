@@ -186,6 +186,9 @@ func parseAAHeader(h []byte) (*aaEntry, error) {
 // Blob reads the entry's blob of this key, which must not be before a blob read already.
 func (a *aaReader) Blob(key string) (io.Reader, uint64, error) {
 	e := a.entry
+	if e == nil {
+		return nil, 0, fmt.Errorf("archive: no current entry")
+	}
 	for ; a.next < len(e.blobs); a.next++ {
 		if e.blobs[a.next].key == key {
 			b := &aaBlobReader{a}
