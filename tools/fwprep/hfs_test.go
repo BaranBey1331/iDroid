@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
+	"errors"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -456,10 +457,10 @@ func TestHFSWalkLeavesRejectsMalformedNodes(t *testing.T) {
 	binary.BigEndian.PutUint32(cycleBuf[24:], 1)
 	binary.BigEndian.PutUint16(cycleBuf[32:], 512)
 	binary.BigEndian.PutUint32(cycleBuf[36:], 0xffffffff)
-	binary.BigEndian.PutUint32(cycleBuf[512:], 2)   // node 1 -> 2
-	cycleBuf[512+8] = 0xff                          // leaf
-	binary.BigEndian.PutUint32(cycleBuf[1024:], 1)  // node 2 -> 1
-	cycleBuf[1024+8] = 0xff                         // leaf
+	binary.BigEndian.PutUint32(cycleBuf[512:], 2)  // node 1 -> 2
+	cycleBuf[512+8] = 0xff                         // leaf
+	binary.BigEndian.PutUint32(cycleBuf[1024:], 1) // node 2 -> 1
+	cycleBuf[1024+8] = 0xff                        // leaf
 	cycleFork := &hfsFork{
 		v:       &hfsVolume{disk: bytes.NewReader(cycleBuf), size: int64(len(cycleBuf)), blockSize: 512},
 		size:    int64(len(cycleBuf)),
@@ -676,5 +677,26 @@ func TestHFSExtractPreventsCyclesAndSymlinkEscapes(t *testing.T) {
 	u.children[21] = []*hfsEntry{{id: 20, parent: 21, name: "dirA", folder: true}}
 	if got := u.need(map[string]bool{}); got != 12288 {
 		t.Fatalf("cyclic need() = %d; want 12288", got)
+	}
+}
+
+type fullReadErrorReader struct {
+	err error
+}
+
+func (r fullReadErrorReader) ReadAt(p []byte, off int64) (int, error) {
+	return len(p), r.err
+}
+
+func TestHFSForkReadAtPropagatesError(t *testing.T) {
+	want := errors.New("underlying read failure")
+	f := &hfsFork{
+		v:       &hfsVolume{disk: fullReadErrorReader{err: want}, blockSize: 512},
+		size:    512,
+		extents: []hfsExtent{{start: 0, count: 1}},
+	}
+	buf := make([]byte, 512)
+	if _, err := f.ReadAt(buf, 0); !errors.Is(err, want) {
+		t.Fatalf("ReadAt error = %v; want %v", err, want)
 	}
 }

@@ -350,6 +350,9 @@ func (f *hfsFork) ReadAt(p []byte, off int64) (int, error) {
 					}
 					return n, err
 				}
+				if err != nil && err != io.EOF {
+					return n, err
+				}
 				found = true
 				break
 			}
