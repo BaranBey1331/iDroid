@@ -276,10 +276,16 @@ func hfsPartition(disk io.ReaderAt, size int64) (io.ReaderAt, int64, bool) {
 		table := le.Uint64(hdr[72:])
 		count := uint64(le.Uint32(hdr[80:]))
 		esize := uint64(le.Uint32(hdr[84:]))
-		if esize >= 128 && count <= 1024 && table < uint64(size)/512 {
+		if esize >= 128 && esize <= 4096 && count <= 1024 && table < uint64(size)/512 {
 			e := make([]byte, 48)
+			tableOff := table * 512
+			limit := uint64(size)
 			for i := uint64(0); i < count; i++ {
-				if _, err := disk.ReadAt(e, int64(table*512+i*esize)); err != nil {
+				off := tableOff + i*esize
+				if off > limit || uint64(len(e)) > limit-off {
+					break
+				}
+				if _, err := disk.ReadAt(e, int64(off)); err != nil {
 					break
 				}
 				if string(e[:16]) != string(hfsGUID) {

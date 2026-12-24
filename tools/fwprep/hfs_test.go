@@ -456,10 +456,10 @@ func TestHFSWalkLeavesRejectsMalformedNodes(t *testing.T) {
 	binary.BigEndian.PutUint32(cycleBuf[24:], 1)
 	binary.BigEndian.PutUint16(cycleBuf[32:], 512)
 	binary.BigEndian.PutUint32(cycleBuf[36:], 0xffffffff)
-	binary.BigEndian.PutUint32(cycleBuf[512:], 2)   // node 1 -> 2
-	cycleBuf[512+8] = 0xff                          // leaf
-	binary.BigEndian.PutUint32(cycleBuf[1024:], 1)  // node 2 -> 1
-	cycleBuf[1024+8] = 0xff                         // leaf
+	binary.BigEndian.PutUint32(cycleBuf[512:], 2)  // node 1 -> 2
+	cycleBuf[512+8] = 0xff                         // leaf
+	binary.BigEndian.PutUint32(cycleBuf[1024:], 1) // node 2 -> 1
+	cycleBuf[1024+8] = 0xff                        // leaf
 	cycleFork := &hfsFork{
 		v:       &hfsVolume{disk: bytes.NewReader(cycleBuf), size: int64(len(cycleBuf)), blockSize: 512},
 		size:    int64(len(cycleBuf)),
@@ -676,5 +676,36 @@ func TestHFSExtractPreventsCyclesAndSymlinkEscapes(t *testing.T) {
 	u.children[21] = []*hfsEntry{{id: 20, parent: 21, name: "dirA", folder: true}}
 	if got := u.need(map[string]bool{}); got != 12288 {
 		t.Fatalf("cyclic need() = %d; want 12288", got)
+	}
+}
+
+type panicOutOfBoundsReader struct {
+	data []byte
+	t    *testing.T
+}
+
+func (r panicOutOfBoundsReader) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 || off > int64(len(r.data)) || int64(len(p)) > int64(len(r.data))-off {
+		r.t.Fatalf("out-of-bounds ReadAt(off=%d, len=%d, size=%d)", off, len(p), len(r.data))
+	}
+	return copy(p, r.data[off:]), nil
+}
+
+func TestHFSPartitionGPTBounds(t *testing.T) {
+	buf := make([]byte, 4096)
+	copy(buf[512:], "EFI PART")
+	binary.LittleEndian.PutUint64(buf[512+72:], 2)          // table sector
+	binary.LittleEndian.PutUint32(buf[512+80:], 4)          // count
+	binary.LittleEndian.PutUint32(buf[512+84:], 0xffffffff) // huge esize
+	r := panicOutOfBoundsReader{data: buf, t: t}
+	if _, _, ok := hfsPartition(r, int64(len(buf))); ok {
+		t.Fatal("expected hfsPartition to reject oversized GPT esize")
+	}
+
+	// Valid esize, but count*esize runs past the end of the image.
+	binary.LittleEndian.PutUint32(buf[512+84:], 128)
+	binary.LittleEndian.PutUint32(buf[512+80:], 100)
+	if _, _, ok := hfsPartition(r, int64(len(buf))); ok {
+		t.Fatal("expected hfsPartition to stop at end of image")
 	}
 }
