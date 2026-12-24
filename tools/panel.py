@@ -91,7 +91,7 @@ class Frames(threading.Thread):
                     self.cond.notify_all()
         except EOFError:
             self.close_reason = "panel link closed"
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             self.close_reason = f"{type(exc).__name__}: {exc}"
         finally:
             with self.cond:

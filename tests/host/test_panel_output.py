@@ -87,6 +87,25 @@ class OutputDirectoryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             panel.read_message(FakeSock(struct.pack("<4I", panel.FRAME, 10000, 10000, 0)))
 
+    def test_frames_settled_reports_validation_error(self):
+        import struct
+
+        class FakeSock:
+            def __init__(self, data):
+                self.data = bytearray(data)
+
+            def recv(self, n):
+                out = bytes(self.data[:n])
+                del self.data[:n]
+                return out
+
+        reader = panel.Frames(FakeSock(struct.pack("<4I", panel.FRAME, 0, 10, 0)))
+        reader.start()
+        reader.join(timeout=2)
+        with self.assertRaises(EOFError) as caught:
+            reader.settled(0.1)
+        self.assertIn("invalid panel frame dimensions", str(caught.exception))
+
     def test_listen_rejects_zero_rate_or_channels(self):
         import struct
 
