@@ -160,15 +160,19 @@ final class BluetoothOutput implements BluetoothSink.Output, Runnable {
             if (track == null) {
                 AudioDeviceInfo target = port(context);
                 if (!matches(target, device)) throw new IOException();
-                track = new AudioTrack.Builder()
+                AudioTrack created = new AudioTrack.Builder()
                         .setAudioAttributes(MEDIA)
                         .setAudioFormat(new AudioFormat.Builder()
                                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                                 .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                                 .setSampleRate(rate).build())
                         .setTransferMode(AudioTrack.MODE_STREAM).build();
-                if (!track.setPreferredDevice(target)) throw new IOException();
-                track.play();
+                if (!created.setPreferredDevice(target)) {
+                    created.release();
+                    throw new IOException();
+                }
+                created.play();
+                track = created;
             }
             player = track;
         }
