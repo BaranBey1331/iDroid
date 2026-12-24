@@ -531,6 +531,10 @@ if [ "$TARGET" = local ] && [ ! -x build/host/avcseektest ]; then
     -ffunction-sections -fdata-sections -Wl,--gc-sections \
     tests/host/avcseektest.cpp -o build/host/avcseektest
 fi
+if [ "$TARGET" = local ] && [ ! -x build/host/avctest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
+    tests/host/avctest.cpp -o build/host/avctest
+fi
 if [ "$TARGET" = local ] && [ ! -x build/host/carplaytouchtest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
     tests/host/carplaytouchtest.cpp -o build/host/carplaytouchtest
