@@ -186,13 +186,13 @@ void test_sealed_volume_and_times() {
 }
 
 void test_guest_xattr_metadata() {
-  char tmpl[] = "/data/local/tmp/idroid-darwin-XXXXXX";
   const char* tmpdir = getenv("TMPDIR");
   char dir[256];
   if (tmpdir && tmpdir[0]) snprintf(dir, sizeof dir, "%s/idroid-darwin-XXXXXX", tmpdir);
-  else snprintf(dir, sizeof dir, "%s", tmpl);
+  else if (access("/tmp", W_OK) == 0) snprintf(dir, sizeof dir, "/tmp/idroid-darwin-XXXXXX");
+  else snprintf(dir, sizeof dir, "/data/local/tmp/idroid-darwin-XXXXXX");
   if (!mkdtemp(dir)) {
-    fprintf(stderr, "mkdtemp failed\n");
+    fprintf(stderr, "mkdtemp(%s) failed: %s\n", dir, strerror(errno));
     ++g_failures;
     return;
   }
@@ -226,8 +226,11 @@ void test_guest_xattr_metadata() {
     // Guest flags round-trip.
     check(d::set_guest_flags(fpath, fd, 0x00020000u) == 0, "set_guest_flags succeeds");
     check(d::get_guest_flags(fpath, fd) == 0x00020000u, "get_guest_flags round-trips");
-  } else {
+  } else if (errno == ENOTSUP || errno == EOPNOTSUPP) {
     printf("skip xattr persistence checks (fs does not support user.* xattrs)\n");
+  } else {
+    fprintf(stderr, "FAIL fsetxattr probe failed unexpectedly: %s\n", strerror(errno));
+    ++g_failures;
   }
 
   close(fd);
