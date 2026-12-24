@@ -23,6 +23,7 @@ PREBUILT_TESTS="
   displayreleasetest
   gpuperftest
   iokittest
+  isacompattest
   keventdeletetest
   keventservicetest
   locktest
@@ -107,6 +108,7 @@ HOST_TESTS="
   carplaytouchtest
   videosurfacetest
   plainformtest
+  isacompattest
   rcpc2test
   panelreadtest
   displaysockettest
@@ -289,6 +291,7 @@ if [ -x "$CXX" ]; then
   link_test carplaytouchtest tests/host/carplaytouchtest.cpp
   link_test videosurfacetest tests/host/videosurfacetest.cpp kernel/bsd.cpp "$OBJ/log.o"
   link_test plainformtest  tests/host/plainformtest.cpp
+  link_test isacompattest  -Wl,--wrap=getauxval tests/host/isacompattest.cpp kernel/isa_compat.cpp kernel/entry.S kernel/pacga.cpp
   link_test rcpc2test      -Wl,--wrap=getauxval tests/host/rcpc2test.cpp kernel/isa_compat.cpp kernel/entry.S kernel/pacga.cpp
   link_test panelreadtest  tests/host/panelreadtest.cpp
   link_test displaysockettest tests/host/displaysockettest.cpp
