@@ -133,8 +133,8 @@ final class NetworkLink extends ConnectivityManager.NetworkCallback {
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                     .build();
             cm.registerNetworkCallback(vpnReq, current.vpnCallback);
-            current.refreshAll();
             current.acquireLock();
+            current.refreshAll();
         } catch (RuntimeException e) {
             if (current != null) {
                 try { cm.unregisterNetworkCallback(current); } catch (RuntimeException ignored) { }
