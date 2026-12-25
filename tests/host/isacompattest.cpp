@@ -352,7 +352,7 @@ static void test_frintts(uint32_t* slot) {
     if (!run_insn(slot, uc, enc_frintts(false, wide, exact, 0, 1))) return false;
     *out = bits_f(static_cast<uint64_t>(fp->vregs[0]));
     *fpsr = fp->fpsr;
-    return uc.uc_mcontext.pc == pc0 + 4 && static_cast<uint64_t>(fp->vregs[0] >> 32) == 0;
+    return uc.uc_mcontext.pc == pc0 + 4 && (fp->vregs[0] >> 32) == 0;
   };
 
   double d = 0;
