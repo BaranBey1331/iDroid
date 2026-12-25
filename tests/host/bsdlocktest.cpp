@@ -257,10 +257,12 @@ static void test_ofd_lock_semantics(const char* path) {
   check(tr.err == d::ETIMEDOUT_ && elapsed_ns >= 5000000LL,
         "F_OFD_SETLKWTIMEOUT returns ETIMEDOUT after waiting");
 
-  // Zero timeout fails immediately when contended.
+  // Zero timeout fails immediately when contended without sleeping.
   DFlockTimeout ft_zero{{0, 32, 0, kWrLck, SEEK_SET}, {0, 0}};
-  check(trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&ft_zero)).err == d::ETIMEDOUT_,
-        "F_OFD_SETLKWTIMEOUT with zero timeout returns ETIMEDOUT immediately");
+  const int before_zero = g_blocking_entries;
+  check(trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&ft_zero)).err == d::ETIMEDOUT_ &&
+            g_blocking_entries == before_zero,
+        "F_OFD_SETLKWTIMEOUT with zero timeout returns ETIMEDOUT without sleeping");
 
   // Unlock OFD1; now OFD2 can acquire write lock via timed command immediately.
   DFlock un1{0, 32, 0, kUnLck, SEEK_SET};

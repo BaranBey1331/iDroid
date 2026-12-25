@@ -17,6 +17,7 @@ sh tests/host/triagelogtest.sh
 PREBUILT_TESTS="
   bluetoothaudiotest
   bluetoothtest
+  bsdlocktest
   bsdproctest
   credtest
   darwintest
@@ -762,6 +763,11 @@ fi
 if [ "$TARGET" = local ] && [ ! -x build/host/procstatparsetest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
     tests/host/procstatparsetest.cpp -o build/host/procstatparsetest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/bsdlocktest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    tests/host/bsdlocktest.cpp kernel/bsd_lock.cpp kernel/darwin.cpp -o build/host/bsdlocktest
 fi
 # Exercise the native Linux workqueue and its guest upcall, with no firmware.
 build_workqtest() {
