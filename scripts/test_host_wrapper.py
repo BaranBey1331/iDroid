@@ -96,6 +96,7 @@ EXPECTED_HOST_ORDER = [
     "akstest",
     "acmtest",
     "commpagetest",
+    "countertest",
     "aiotest",
     "shareabletest",
     "threadinfotest",
