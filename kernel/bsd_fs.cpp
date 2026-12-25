@@ -2607,10 +2607,11 @@ int sem_host_path(const char* nm, char* hp, size_t cap) {
 // Matches XNU: S_IFSOCK and other file types return EINVAL, and the process umask applies.
 Sys make_node(const char* guest_path, int64_t dirfd, uint32_t mode, uint32_t dev) {
   const uint32_t type = mode & S_IFMT;
+  // XNU checks superuser privilege for non-FIFO nodes before validating the file type.
+  if (type != S_IFIFO && proc::cred().euid) return Sys::fail(d::EPERM_);
   if (type != S_IFIFO && type != S_IFCHR && type != S_IFBLK) {
     return Sys::fail(d::EINVAL_);
   }
-  if ((type == S_IFCHR || type == S_IFBLK) && proc::cred().euid) return Sys::fail(d::EPERM_);
   char hp[path::kMax];
   int e = at_path(dirfd, guest_path, false, hp);
   if (e) return Sys::fail(e);
