@@ -2610,10 +2610,17 @@ Sys freadlink(int fd, uint64_t buf, size_t cap) {
   ssize_t n = readlinkat(fd, "", target, sizeof target);
   if (n < 0) {
     int saved = errno;
-    char g[path::kMax], hp[path::kMax];
-    if (fd_guest_path(fd, g) == 0 && path::resolve(g, false, hp) == 0) {
-      n = readlink(hp, target, sizeof target);
-      if (n < 0) saved = errno;
+    // Only fall back to the descriptor's guest path when empty-path readlinkat itself
+    // is unsupported, and confirm dev/ino match the open descriptor before returning it.
+    if (saved == ENOENT || saved == EINVAL || saved == ENOTDIR || saved == EOPNOTSUPP || saved == ENOSYS) {
+      struct stat fd_st{}, path_st{};
+      char g[path::kMax], hp[path::kMax];
+      if (fstat(fd, &fd_st) == 0 && S_ISLNK(fd_st.st_mode) &&
+          fd_guest_path(fd, g) == 0 && path::resolve(g, false, hp) == 0 &&
+          lstat(hp, &path_st) == 0 && path_st.st_dev == fd_st.st_dev && path_st.st_ino == fd_st.st_ino) {
+        n = readlink(hp, target, sizeof target);
+        if (n < 0) saved = errno;
+      }
     }
     if (n < 0) return Sys::fail(d::err(saved));
   }
