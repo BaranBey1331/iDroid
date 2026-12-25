@@ -187,9 +187,18 @@ public final class BluetoothRfcommTest {
               sent.size() == 8 && typeOf(sent.get(7)) == (UIH | 0x10) && validFcs(sent.get(7)),
                 "inbound UIH delivers payload and replies with 1 credit grant");
 
-        // Credit-only grant (size=0) updates credits without calling accessory.
+        // Credit-only grant (size=0) updates credits without calling accessory, and saturates at 255.
         rfcomm.receive(buildFrameWithCredit(2, true, UIH | 0x10, 255), 200);
         check(acc.received.size() == 1, "zero-length credit grant does not deliver empty packet");
+        int beforeSat = sent.size();
+        for (int i = 0; i < 256; i++) {
+            acc.port.send(new byte[]{(byte) i});
+        }
+        check(sent.size() - beforeSat == 255, "credits saturate at 255 and leave the 256th chunk queued");
+        rfcomm.receive(buildFrameWithCredit(2, true, UIH | 0x10, 1), 200);
+        check(sent.size() - beforeSat == 256, "granting 1 credit drains the queued 256th chunk");
+        // Drain check complete; restore index expectation by recording current size.
+        int postCreditIdx = sent.size();
 
         // Oversized payload > frameSize (120) rejected.
         expectIOException(() -> rfcomm.receive(buildFrame(2, true, UIH, new byte[121]), 200),
@@ -198,31 +207,32 @@ public final class BluetoothRfcommTest {
         // Unknown control command gets NSC reply.
         byte[] unknown = {(byte) 0x43, 1};
         rfcomm.receive(buildFrame(0, true, UIH, unknown), 200);
-        check(sent.size() == 9 && (payloadOf(sent.get(8))[0] & 0xff) == 0x11 &&
-              (payloadOf(sent.get(8))[2] & 0xff) == 0x43,
+        check(sent.size() == postCreditIdx + 1 && (payloadOf(sent.get(postCreditIdx))[0] & 0xff) == 0x11 &&
+              (payloadOf(sent.get(postCreditIdx))[2] & 0xff) == 0x43,
                 "unknown control command gets NSC response");
 
         // Accessory disconnect sends DISC(2) and closes accessory.
         acc.port.disconnected();
-        check(acc.closed && dlciOf(sent.get(9)) == 2 && typeOf(sent.get(9)) == DISC,
+        check(acc.closed && dlciOf(sent.get(postCreditIdx + 1)) == 2 && typeOf(sent.get(postCreditIdx + 1)) == DISC,
                 "accessory disconnect closes accessory and sends DISC(2)");
 
         // In-flight MSC command during teardown gets answered without failing ACL.
         byte[] lateMsc = {(byte) 0xe3, 5, (byte) ((2 << 2) | 3), (byte) 0x8d};
         rfcomm.receive(buildFrame(0, true, UIH, lateMsc), 200);
-        check(sent.size() == 11 && (payloadOf(sent.get(10))[0] & 0xff) == 0xe1,
+        check(sent.size() == postCreditIdx + 3 && (payloadOf(sent.get(postCreditIdx + 2))[0] & 0xff) == 0xe1,
                 "in-flight MSC command during DISC teardown receives MSC response");
 
         // Late MSC response during teardown is ignored.
         rfcomm.receive(buildFrame(0, true, UIH, mscRsp), 200);
-        check(sent.size() == 11, "late MSC response during DISC teardown is ignored");
+        check(sent.size() == postCreditIdx + 3, "late MSC response during DISC teardown is ignored");
 
         // Stale GuestPort cannot send after close.
         expectIOException(() -> acc.port.send(new byte[]{1}), "stale GuestPort send throws IOException");
 
         // DISC(0) responds with UA(0) and closes multiplexer.
         rfcomm.receive(buildFrame(0, true, DISC), 200);
-        check(dlciOf(sent.get(11)) == 0 && typeOf(sent.get(11)) == UA && validFcs(sent.get(11)),
+        check(dlciOf(sent.get(postCreditIdx + 3)) == 0 && typeOf(sent.get(postCreditIdx + 3)) == UA &&
+              validFcs(sent.get(postCreditIdx + 3)),
                 "DISC(0) responds with valid UA(0)");
     }
 
@@ -294,7 +304,8 @@ public final class BluetoothRfcommTest {
         expectIOException(() -> rfcomm.receive(badFcs, 200), "corrupted FCS rejected");
         byte[] badEa = sabm.clone();
         badEa[0] &= ~1;
-        expectIOException(() -> rfcomm.receive(badEa, 200), "cleared EA bit rejected");
+        badEa[badEa.length - 1] = (byte) fcs(badEa, 3);
+        expectIOException(() -> rfcomm.receive(badEa, 200), "cleared EA bit rejected despite valid FCS");
         expectIOException(() -> rfcomm.receive(new byte[]{1, 2, 3}, 200), "short frame rejected");
 
         // Valid SABM(0) + PN(cmd) succeeds; SABM(2) returns DM when Factory throws IOException.
