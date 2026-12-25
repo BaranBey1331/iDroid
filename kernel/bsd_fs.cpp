@@ -2601,25 +2601,34 @@ int sem_host_path(const char* nm, char* hp, size_t cap) {
 }
 }  // namespace
 
-// exchangedata(path1, path2, flags): swap two paths atomically. Linux's renameat2 with
-// RENAME_EXCHANGE has the same all-or-nothing semantics; XNU accepts only flags == 0.
+// exchangedata(path1, path2, flags): iOS and APFS do not support exchangedata
+// (VOL_CAP_INT_EXCHANGEDATA is unset on our modeled APFS volumes). Validate options,
+// paths, file types and mount/identity like XNU (bsd/vfs/vfs_syscalls.c), following
+// final symlinks unless FSOPT_NOFOLLOW (0x1) is set, then return ENOTSUP without
+// modifying either file.
 Sys exchangedata(const char* guest_a, const char* guest_b, uint32_t flags) {
-  if (flags) return Sys::fail(d::EINVAL_);
+  constexpr uint32_t kFsoptNoFollow = 0x1u;
+  if (flags & ~kFsoptNoFollow) return Sys::fail(d::EINVAL_);
+  const bool follow = (flags & kFsoptNoFollow) == 0;
   char hpa[path::kMax], hpb[path::kMax];
-  int e = path::resolve(guest_a, false, hpa);
+  int e = path::resolve(guest_a, follow, hpa);
   if (e) return Sys::fail(e);
-  e = path::resolve(guest_b, false, hpb);
+  e = path::resolve(guest_b, follow, hpb);
   if (e) return Sys::fail(e);
   if (sandbox::host_path_denied(hpa, true) || sandbox::host_path_denied(hpb, true))
     return Sys::fail(d::EPERM_);
   VolumePlaces places(hpa);
   VolumePlaces places_b(hpb);
+  struct stat sta{}, stb{};
+  if ((follow ? stat(hpa, &sta) : lstat(hpa, &sta)) != 0) return Sys::fail(d::err(errno));
+  if ((follow ? stat(hpb, &stb) : lstat(hpb, &stb)) != 0) return Sys::fail(d::err(errno));
+  if (sta.st_dev != stb.st_dev) return Sys::fail(d::EXDEV_);
+  if (S_ISDIR(sta.st_mode) || S_ISDIR(stb.st_mode)) return Sys::fail(d::EISDIR_);
+  if (!S_ISREG(sta.st_mode) || !S_ISREG(stb.st_mode)) return Sys::fail(d::EINVAL_);
+  if (sta.st_ino == stb.st_ino) return Sys::fail(d::EINVAL_);
   if (d::is_read_only_host_path(hpa) || d::is_read_only_host_path(hpb))
     return Sys::fail(d::EROFS_);
-  if (holds_fold_mount(hpa) || holds_fold_mount(hpb)) return Sys::fail(d::EBUSY_);
-  if (syscall(SYS_renameat2, AT_FDCWD, hpa, AT_FDCWD, hpb, RENAME_EXCHANGE) != 0)
-    return Sys::fail(d::err(errno));
-  return Sys::ok();
+  return Sys::fail(d::ENOTSUP_);
 }
 
 Sys named_sem_open(const char* nm, int oflag, uint32_t value) {

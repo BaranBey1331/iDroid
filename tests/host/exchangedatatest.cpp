@@ -98,6 +98,7 @@ int main() {
       char p[512];
       snprintf(p, sizeof p, "%s/a", d); unlink(p);
       snprintf(p, sizeof p, "%s/b", d); unlink(p);
+      snprintf(p, sizeof p, "%s/dir", d); rmdir(p);
       rmdir(d);
     }
   } cleanup{dir};
@@ -111,11 +112,28 @@ int main() {
   put(pa, "one");
   put(pb, "two");
 
-  check(!exchangedata("/a", "/b", 0).err, "exchangedata succeeds");
-  check(has(pa, "two") && has(pb, "one"), "the two files swapped contents");
+  struct stat sta_before{}, stb_before{}, sta_after{}, stb_after{};
+  stat(pa, &sta_before);
+  stat(pb, &stb_before);
 
-  check(exchangedata("/a", "/b", 1).err == darwin::EINVAL_, "nonzero flags are EINVAL");
+  check(exchangedata("/a", "/b", 0).err == darwin::ENOTSUP_,
+        "exchangedata on APFS returns ENOTSUP");
+  stat(pa, &sta_after);
+  stat(pb, &stb_after);
+  check(has(pa, "one") && has(pb, "two") &&
+            sta_after.st_ino == sta_before.st_ino && stb_after.st_ino == stb_before.st_ino,
+        "ENOTSUP leaves contents and object identifiers unchanged");
+
+  check(exchangedata("/a", "/b", 1).err == darwin::ENOTSUP_,
+        "FSOPT_NOFOLLOW (0x1) is accepted and returns ENOTSUP on APFS");
+  check(exchangedata("/a", "/b", 2).err == darwin::EINVAL_, "unsupported flags are EINVAL");
   check(exchangedata("/a", "/missing", 0).err == darwin::ENOENT_, "missing path is ENOENT");
+  check(exchangedata("/a", "/a", 0).err == darwin::EINVAL_, "same file is EINVAL");
+
+  char pdir[512];
+  snprintf(pdir, sizeof pdir, "%s/dir", dir);
+  mkdir(pdir, 0700);
+  check(exchangedata("/a", "/dir", 0).err == darwin::EISDIR_, "directory operand is EISDIR");
 
   if (failures) {
     printf("%d checks failed\n", failures);
