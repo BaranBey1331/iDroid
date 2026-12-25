@@ -187,9 +187,10 @@ public final class BluetoothRfcommTest {
               sent.size() == 8 && typeOf(sent.get(7)) == (UIH | 0x10) && validFcs(sent.get(7)),
                 "inbound UIH delivers payload and replies with 1 credit grant");
 
-        // Credit-only grant (size=0) updates credits without calling accessory, and saturates at 255.
+        // Credit-only grants (size=0) do not deliver packets, and credits saturate at 255.
         rfcomm.receive(buildFrameWithCredit(2, true, UIH | 0x10, 255), 200);
-        check(acc.received.size() == 1, "zero-length credit grant does not deliver empty packet");
+        rfcomm.receive(buildFrameWithCredit(2, true, UIH | 0x10, 10), 200);
+        check(acc.received.size() == 1, "zero-length credit grants do not deliver empty packets");
         int beforeSat = sent.size();
         for (int i = 0; i < 256; i++) {
             acc.port.send(new byte[]{(byte) i});
