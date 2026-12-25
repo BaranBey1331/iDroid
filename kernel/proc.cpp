@@ -63,6 +63,7 @@
 #include "signals.h"
 #include "start_order.h"
 #include "swap_warm.h"
+#include "sysv_msg.h"
 #include "sysv_sem.h"
 #include "sysv_shm.h"
 #include "threads.h"
@@ -440,6 +441,7 @@ void release_slot(Proc& p) {
 // Shared resources belong to the guest PID, not the reusable host PID
 // or task slot. A reaper repeats this cleanup if a process died in it.
 void release_process_state(int32_t pid) {
+  sysv_msg::release(pid);
   sysv_sem::release(pid);
   sysv_shm::release(pid);
   iokit::release_process(pid);
