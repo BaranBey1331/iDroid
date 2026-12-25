@@ -91,6 +91,7 @@ EXPECTED_HOST_ORDER = [
     "isacompattest",
     "rcpc2test",
     "panelreadtest",
+    "panelclientstest",
     "logtest",
     "displaysockettest",
     "regiontest",

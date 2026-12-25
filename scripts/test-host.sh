@@ -128,6 +128,7 @@ HOST_TESTS="
   isacompattest
   rcpc2test
   panelreadtest
+  panelclientstest
   logtest
   displaysockettest
   regiontest
@@ -322,6 +323,7 @@ if [ -x "$CXX" ]; then
   link_test isacompattest  -Wl,--wrap=getauxval tests/host/isacompattest.cpp kernel/isa_compat.cpp kernel/entry.S kernel/pacga.cpp
   link_test rcpc2test      -Wl,--wrap=getauxval tests/host/rcpc2test.cpp kernel/isa_compat.cpp kernel/entry.S kernel/pacga.cpp
   link_test panelreadtest  tests/host/panelreadtest.cpp
+  link_test panelclientstest tests/host/panelclientstest.cpp
   link_test logtest        tests/host/logtest.cpp "$OBJ/log.o"
   link_test displaysockettest tests/host/displaysockettest.cpp
   link_test regiontest     tests/host/regiontest.cpp
