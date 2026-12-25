@@ -95,6 +95,7 @@ EXPECTED_HOST_ORDER = [
     "displaysockettest",
     "regiontest",
     "akstest",
+    "akscryptotest",
     "acmtest",
     "commpagetest",
     "countertest",
