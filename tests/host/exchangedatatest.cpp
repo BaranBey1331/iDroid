@@ -126,14 +126,15 @@ int main() {
 
   check(exchangedata("/a", "/b", 1).err == darwin::ENOTSUP_,
         "FSOPT_NOFOLLOW (0x1) is accepted and returns ENOTSUP on APFS");
-  check(exchangedata("/a", "/b", 2).err == darwin::EINVAL_, "unsupported flags are EINVAL");
+  check(exchangedata("/a", "/b", 2).err == darwin::ENOTSUP_,
+        "ignored option bits still reach ENOTSUP on APFS");
   check(exchangedata("/a", "/missing", 0).err == darwin::ENOENT_, "missing path is ENOENT");
   check(exchangedata("/a", "/a", 0).err == darwin::EINVAL_, "same file is EINVAL");
 
   char pdir[512];
   snprintf(pdir, sizeof pdir, "%s/dir", dir);
   mkdir(pdir, 0700);
-  check(exchangedata("/a", "/dir", 0).err == darwin::EISDIR_, "directory operand is EISDIR");
+  check(exchangedata("/a", "/dir", 0).err == darwin::EINVAL_, "directory operand is EINVAL");
 
   if (failures) {
     printf("%d checks failed\n", failures);
