@@ -319,6 +319,7 @@ Sys freadlink(int fd, uint64_t buf, size_t cap);
 // fsync, fdatasync (data_only) and fcntl's F_FULLFSYNC and F_BARRIERFSYNC: the file is on the
 // host's disk when this returns. SQLite and whoever saves a document count on that order.
 Sys file_sync(int fd, bool data_only);
+Sys make_node(const char* guest_path, int64_t dirfd, uint32_t mode, uint32_t dev);
 Sys named_sem_unlink(const char* name);
 
 // APFS fsctl/ffsctl handlers, path getattrlist, and fd setattrlist (bsd_fs.cpp).

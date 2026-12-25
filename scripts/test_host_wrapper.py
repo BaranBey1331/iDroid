@@ -135,6 +135,7 @@ EXPECTED_HOST_ORDER = [
     "semopentest",
     "freadlinktest",
     "fsynctest",
+    "mknodtest",
     "displayrefreshtest",
     "displaygatetest",
     "displayeventstest",
