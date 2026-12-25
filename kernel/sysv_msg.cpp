@@ -233,8 +233,9 @@ Sys send(int id, uint64_t msgp, uint64_t msgsz, int flags) {
       shm::Hold h(table->lock);
       if (proc::ending()) return Sys::fail(d::EINTR_);
       q = lookup_slot(id);
+      const bool was_waiting = waiter != nullptr;
       if (waiter) *waiter = {};
-      if (!q || !q->active) return Sys::fail(waiter ? kRemoved : d::EINVAL_);
+      if (!q || !q->active) return Sys::fail(was_waiting ? kRemoved : d::EINVAL_);
       if (!permitted(q->info, cred, 2)) return Sys::fail(d::EACCES_);
       if (interrupted || thread_ending()) return Sys::fail(d::EINTR_);
       waiter = nullptr;
@@ -242,8 +243,17 @@ Sys send(int id, uint64_t msgp, uint64_t msgsz, int flags) {
       int32_t slot = alloc_msg();
       const uint32_t need = static_cast<uint32_t>((msgsz + kSegSize - 1) / kSegSize);
       const bool qbytes_full = q->info.cbytes + msgsz > q->info.qbytes;
+      bool earlier_sender_waiting = false;
+      if (!was_waiting) {
+        for (const auto& w : table->waiters) {
+          if (w.used && w.sender && w.id == id) {
+            earlier_sender_waiting = true;
+            break;
+          }
+        }
+      }
       const bool pool_full = slot < 0 || need > table->segs_free;
-      if (qbytes_full || pool_full) {
+      if (qbytes_full || pool_full || earlier_sender_waiting) {
         if (flags & kNowait) return Sys::fail(d::EAGAIN_);
         for (auto& w : table->waiters) {
           if (w.used) continue;
