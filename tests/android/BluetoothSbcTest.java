@@ -125,6 +125,7 @@ public final class BluetoothSbcTest {
     private static void testBadFrameDoesNotMutateHistory() {
         int[] sf = new int[16];
         Arrays.fill(sf, 8);
+        byte[] primer = buildFrame(48000, true, 32, 0xfe, sf, 0x55);
         byte[] good = buildFrame(48000, true, 32, 0xfe, sf, 0xaa);
         byte[] badCrc = good.clone();
         badCrc[3] ^= 0x5a;
@@ -134,11 +135,17 @@ public final class BluetoothSbcTest {
         short[] pcmClean = new short[256];
         short[] pcmBad = new short[256];
 
+        // Prime both decoders with non-zero history so clearing history would be detected.
+        check(clean.decode(primer, 0, pcmClean, 0) == primer.length &&
+              withBad.decode(primer, 0, pcmBad, 0) == primer.length &&
+              !allZero(pcmBad), "both instances primed with non-zero history");
+        short[] sentinel = pcmBad.clone();
+
         check(withBad.decode(badCrc, 0, pcmBad, 0) == -1, "bad joint frame rejected");
-        check(allZero(pcmBad), "rejected frame leaves output untouched");
+        check(Arrays.equals(pcmBad, sentinel), "rejected frame leaves output buffer untouched");
         check(clean.decode(good, 0, pcmClean, 0) == good.length, "clean instance decodes good frame");
         check(withBad.decode(good, 0, pcmBad, 0) == good.length, "other instance decodes good frame");
-        check(Arrays.equals(pcmClean, pcmBad), "rejected frame did not pollute filter history");
+        check(Arrays.equals(pcmClean, pcmBad), "rejected frame did not pollute or clear filter history");
     }
 
     private static void testBitpoolExtremesAndZeroScales() {
@@ -181,8 +188,12 @@ public final class BluetoothSbcTest {
         BluetoothSbc dec = new BluetoothSbc(48000, true, 2, 53);
         int next = dec.decode(stream, 5, pcm, 0);
         check(next == 5 + frame1.length, "first frame returns exact end offset");
+        short[] firstSlice = Arrays.copyOfRange(pcm, 0, 256);
         int end = dec.decode(stream, next, pcm, 256);
         check(end == stream.length, "second frame returns exact end offset");
+        check(Arrays.equals(firstSlice, Arrays.copyOfRange(pcm, 0, 256)) &&
+              !allZero(Arrays.copyOfRange(pcm, 256, 512)),
+              "second frame writes at offset 256 without overwriting first frame");
 
         // Fresh decoder with identical stream must match bit-for-bit.
         BluetoothSbc dec2 = new BluetoothSbc(48000, true, 2, 53);
@@ -206,16 +217,16 @@ public final class BluetoothSbcTest {
     }
 
     private static void testJointStereoLsbBitIgnored() {
-        int[] sf = new int[16];
-        Arrays.fill(sf, 6);
-        byte[] fEven = buildFrame(48000, true, 32, 0xaa, sf, 0x4c);
-        byte[] fOdd = buildFrame(48000, true, 32, 0xab, sf, 0x4c);
+        int[] sf = {12, 11, 10, 9, 8, 7, 15, 14, 10, 9, 8, 7, 6, 5, 13, 12};
+        byte[] fEven = buildFrame(48000, true, 48, 0xaa, sf, 0x6b);
+        byte[] fOdd = buildFrame(48000, true, 48, 0xab, sf, 0x6b);
         BluetoothSbc d1 = new BluetoothSbc(48000, true, 2, 53);
         BluetoothSbc d2 = new BluetoothSbc(48000, true, 2, 53);
         short[] p1 = new short[256];
         short[] p2 = new short[256];
         check(d1.decode(fEven, 0, p1, 0) == fEven.length &&
               d2.decode(fOdd, 0, p2, 0) == fOdd.length &&
+              !allZero(p1) &&
               Arrays.equals(p1, p2), "joint-stereo RFA LSB bit is ignored");
     }
 
