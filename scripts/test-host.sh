@@ -19,6 +19,7 @@ PREBUILT_TESTS="
   bluetoothtest
   bsdlocktest
   bsdproctest
+  countertest
   credtest
   darwintest
   deviceidtest
@@ -614,6 +615,10 @@ fi
 if [ "$TARGET" = local ] && [ ! -x build/host/commpagetest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
     tests/host/commpagetest.cpp kernel/commpage.cpp kernel/counter.cpp -o build/host/commpagetest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/countertest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+    tests/host/countertest.cpp kernel/counter.cpp -o build/host/countertest
 fi
 if [ "$TARGET" = local ] && [ ! -x build/host/aiotest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \

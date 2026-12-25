@@ -30,6 +30,12 @@ static void check(bool ok, const char* what) {
   }
 }
 
+static uint64_t read_cntfrq() {
+  uint64_t f;
+  asm volatile("mrs %0, cntfrq_el0" : "=r"(f));
+  return f;
+}
+
 static uint64_t read_cntvct() {
   uint64_t v;
   asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v));
@@ -81,10 +87,15 @@ static uint64_t measure_reference_hz(bool* ok) {
 }
 
 int main() {
-  // On SoCs like Exynos 2100 independent CNTFRQ_EL0 reads can disagree; check caching
-  // and plausibility against hardware ticks instead of requiring two separate reads to match.
+  // On SoCs like Exynos 2100 independent CNTFRQ_EL0 reads can disagree; verify exact
+  // equality against CNTFRQ_EL0 when bracketing reads agree, and always check caching.
+  const uint64_t hw1 = read_cntfrq();
   const uint64_t rep1 = commpage::reported_frequency();
+  const uint64_t hw2 = read_cntfrq();
   const uint64_t rep2 = commpage::reported_frequency();
+  if (hw1 == hw2) {
+    check(rep1 == hw1, "reported_frequency matches stable CNTFRQ_EL0");
+  }
   check(rep2 == rep1, "reported_frequency is cached and stable");
 
   const uint64_t host1 = commpage::host_frequency();
