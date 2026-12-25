@@ -91,7 +91,7 @@ class PluralTest(unittest.TestCase):
     def test_unnumbered_plural_arguments_are_rechecked(self):
         with self.assertRaisesRegex(ValueError, "number each argument"):
             check_translations.plural_arguments(
-                self.node([("one", "%d of %s"), ("other", "%d of %s")])
+                self.node([("one", "%1$d"), ("other", "%d of %s")])
             )
 
 
@@ -172,14 +172,14 @@ class ResourceTreeTest(unittest.TestCase):
         self.write(
             "values",
             '<resources><plurals name="p">'
-            '<item quantity="one">%1$d item</item>'
-            '<item quantity="other">%1$d items</item></plurals></resources>',
+            '<item quantity="one">%1$d of %2$s</item>'
+            '<item quantity="other">%1$d items of %2$s</item></plurals></resources>',
         )
         self.write(
             "values-de",
             '<resources><plurals name="p">'
             '<item quantity="one">%1$d Teil</item>'
-            '<item quantity="other">%1$d Teile</item></plurals></resources>',
+            '<item quantity="other">%1$d Teile von %2$s</item></plurals></resources>',
         )
         self.assertIn("values-de: 1/1 resources present", self.run_check())
 
