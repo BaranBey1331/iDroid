@@ -77,6 +77,7 @@ struct Waiter {
   int32_t pid, id;
   bool sender;
   bool used;
+  uint64_t ticket;
 };
 
 struct Table {
@@ -88,6 +89,7 @@ struct Table {
   int32_t tail[kQueues];
   Waiter waiters[1024];
   std::atomic<uint32_t> resource;
+  uint64_t next_send_ticket;
   uint32_t segs_free;
 };
 Table* table;
@@ -224,45 +226,51 @@ Sys send(int id, uint64_t msgp, uint64_t msgsz, int flags) {
   const int32_t pid = proc::self_pid();
   ThreadHost* th = current_thread();
   Waiter* waiter = nullptr;
+  uint64_t my_ticket = 0;
   bool interrupted = false;
+  auto wake_next_sender = [&]() {
+    if (my_ticket != 0) {
+      table->resource.fetch_add(1, std::memory_order_relaxed);
+      shm::wake_all(&table->resource);
+    }
+  };
   for (;;) {
     uint32_t seq = 0;
     Queue* q = nullptr;
     std::atomic<uint32_t>* wait_word = nullptr;
     {
       shm::Hold h(table->lock);
-      if (proc::ending()) return Sys::fail(d::EINTR_);
+      if (proc::ending()) { wake_next_sender(); return Sys::fail(d::EINTR_); }
       q = lookup_slot(id);
       const bool was_waiting = waiter != nullptr;
       if (waiter) *waiter = {};
-      if (!q || !q->active) return Sys::fail(was_waiting ? kRemoved : d::EINVAL_);
-      if (!permitted(q->info, cred, 2)) return Sys::fail(d::EACCES_);
-      if (interrupted || thread_ending()) return Sys::fail(d::EINTR_);
       waiter = nullptr;
-      if (msgsz > q->info.qbytes) return Sys::fail(d::EINVAL_);
+      if (!q || !q->active) { wake_next_sender(); return Sys::fail(was_waiting ? kRemoved : d::EINVAL_); }
+      if (!permitted(q->info, cred, 2)) { wake_next_sender(); return Sys::fail(d::EACCES_); }
+      if (interrupted || thread_ending()) { wake_next_sender(); return Sys::fail(d::EINTR_); }
+      if (msgsz > q->info.qbytes) { wake_next_sender(); return Sys::fail(d::EINVAL_); }
       int32_t slot = alloc_msg();
       const uint32_t need = static_cast<uint32_t>((msgsz + kSegSize - 1) / kSegSize);
       const bool qbytes_full = q->info.cbytes + msgsz > q->info.qbytes;
       bool earlier_sender_waiting = false;
-      if (!was_waiting) {
-        for (const auto& w : table->waiters) {
-          if (w.used && w.sender && w.id == id) {
-            earlier_sender_waiting = true;
-            break;
-          }
+      for (const auto& w : table->waiters) {
+        if (w.used && w.sender && w.id == id && (my_ticket == 0 || w.ticket < my_ticket)) {
+          earlier_sender_waiting = true;
+          break;
         }
       }
       const bool pool_full = slot < 0 || need > table->segs_free;
       if (qbytes_full || pool_full || earlier_sender_waiting) {
         if (flags & kNowait) return Sys::fail(d::EAGAIN_);
+        if (my_ticket == 0) my_ticket = ++table->next_send_ticket;
         for (auto& w : table->waiters) {
           if (w.used) continue;
-          w = {pid, id, true, true};
+          w = {pid, id, true, true, my_ticket};
           waiter = &w;
           break;
         }
-        if (!waiter) return Sys::fail(d::ENOSPC_);
-        wait_word = qbytes_full ? &q->changed : &table->resource;
+        if (!waiter) { wake_next_sender(); return Sys::fail(d::ENOSPC_); }
+        wait_word = (qbytes_full && !pool_full && !earlier_sender_waiting) ? &q->changed : &table->resource;
         seq = wait_word->load(std::memory_order_relaxed);
       } else {
         int s = slot_of(*q);
@@ -283,6 +291,7 @@ Sys send(int id, uint64_t msgp, uint64_t msgsz, int flags) {
         q->info.stime = time(nullptr);
         q->changed.fetch_add(1, std::memory_order_relaxed);
         shm::wake_all(&q->changed);
+        wake_next_sender();
         return Sys::ok();
       }
     }
