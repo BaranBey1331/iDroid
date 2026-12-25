@@ -151,6 +151,8 @@ static void test_log_init_and_is_log_file() {
   check(!is_log_file(-1, p1), "is_log_file by path returns false when kLogFd is a pipe");
   logf("pipe fallback check");
   char pbuf[64]{};
+  const int rfl = fcntl(pfd[0], F_GETFL);
+  if (rfl >= 0) fcntl(pfd[0], F_SETFL, rfl | O_NONBLOCK);
   ssize_t pn = read(pfd[0], pbuf, sizeof pbuf - 1);
   check(pn > 0 && strcmp(pbuf, "pipe fallback check\n") == 0,
         "pipe fallback writes logf output to stderr pipe");
