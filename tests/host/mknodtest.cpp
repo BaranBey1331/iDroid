@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Host test of mknod/mknodat (kernel/bsd_fs.cpp make_node): FIFO, socket and regular
-// nodes are created under the guest root with guest owner and mode; repeat creates
-// EEXIST; unsupported types return EINVAL; device nodes need the superuser; missing
-// parents and read-only or sandboxed paths fail as on XNU.
+// Host test of mknod/mknodat (kernel/bsd_fs.cpp make_node): FIFOs are created under
+// the guest root respecting umask; repeat creates EEXIST; unsupported types return
+// EINVAL for root and EPERM for non-root; device nodes require the superuser; missing
+// parents fail with ENOENT.
 //   scripts/test-host.sh
 #include <sys/stat.h>
 #include <unistd.h>
@@ -87,6 +87,7 @@ int main() {
   shm::init();
   proc::init_first(getpid());  // root
 
+  const mode_t initial_umask = umask(0022);
   char host[512];
   snprintf(host, sizeof host, "%s/fifo", dir);
   Sys r = make_node("/fifo", darwin::AT_FDCWD_, S_IFIFO | 0640, 0);
@@ -95,6 +96,7 @@ int main() {
   check(stat(host, &st) == 0 && S_ISFIFO(st.st_mode), "the host node is a FIFO");
   darwin::apply_guest_mode(st, host, -1);
   check((st.st_mode & 07777) == 0640, "guest mode is kept");
+  umask(initial_umask);
 
   check(make_node("/fifo", darwin::AT_FDCWD_, S_IFIFO | 0600, 0).err == darwin::EEXIST_,
         "creating the same node again is EEXIST");
