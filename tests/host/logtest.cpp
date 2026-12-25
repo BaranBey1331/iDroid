@@ -25,11 +25,12 @@ using namespace idroid;
 
 static int checks = 0;
 static int failures = 0;
+static int g_diag_fd = 2;
 
 static void check(bool ok, const char* what) {
   ++checks;
   if (!ok) {
-    fprintf(stderr, "FAIL %s\n", what);
+    dprintf(g_diag_fd, "FAIL %s\n", what);
     ++failures;
   } else {
     printf("ok %s\n", what);
@@ -131,21 +132,28 @@ static void test_log_init_and_is_log_file() {
   log_init();
 
   // Verify kLogFd has O_APPEND independently of stderr.
+  const int err_fl = fcntl(2, F_GETFL);
   const int log_fl = fcntl(kLogFd, F_GETFL);
-  check(log_fl >= 0 && (log_fl & O_APPEND) != 0, "log_init opens regular stderr target with O_APPEND");
+  check(err_fl >= 0 && (err_fl & O_APPEND) == 0 && log_fl >= 0 && (log_fl & O_APPEND) != 0,
+        "log_init opens an independent O_APPEND descriptor without changing stderr");
   check(is_log_file(fd1, nullptr), "is_log_file matches log file by fd");
   check(is_log_file(-1, p1), "is_log_file matches log file by path");
   check(!is_log_file(fd2, nullptr), "is_log_file rejects different file by fd");
   check(!is_log_file(-1, p2), "is_log_file rejects different file by path");
   check(!is_log_file(-1, "/nonexistent/idroid-logtest-missing"), "is_log_file returns false for missing path");
 
-  // Non-regular stderr (pipe) makes is_log_file return false.
+  // Non-regular stderr (pipe) makes is_log_file return false and still receives logf() output.
   int pfd[2];
   check(pipe(pfd) == 0, "created pipe for non-regular log test");
   dup2(pfd[1], 2);
   log_init();
   check(!is_log_file(fd1, nullptr), "is_log_file returns false when kLogFd is a pipe");
   check(!is_log_file(-1, p1), "is_log_file by path returns false when kLogFd is a pipe");
+  logf("pipe fallback check");
+  char pbuf[64]{};
+  ssize_t pn = read(pfd[0], pbuf, sizeof pbuf - 1);
+  check(pn > 0 && strcmp(pbuf, "pipe fallback check\n") == 0,
+        "pipe fallback writes logf output to stderr pipe");
   close(pfd[0]);
   close(pfd[1]);
 
@@ -190,6 +198,8 @@ static void test_vlogf_and_truncation() {
           "overlong line truncated to 4606 chars plus trailing newline");
   }
 
+  // Remove the formatting temp file before reusing path for the empty-message test.
+  unlink(path);
   // Empty format string still emits a newline.
   int fd2 = make_temp_file(path, sizeof path, "empty");
   dup2(fd2, 2);
@@ -228,10 +238,12 @@ static void test_fatal_exits_134() {
 }
 
 int main() {
+  g_diag_fd = dup(2);
   test_log_program_filtering();
   test_log_init_and_is_log_file();
   test_vlogf_and_truncation();
   test_fatal_exits_134();
+  if (g_diag_fd >= 0 && g_diag_fd != 2) close(g_diag_fd);
 
   if (failures) {
     fprintf(stderr, "%d failure(s) out of %d checks\n", failures, checks);
