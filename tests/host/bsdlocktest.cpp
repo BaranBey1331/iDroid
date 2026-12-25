@@ -4,7 +4,7 @@
 // - F_GETLK (7), F_SETLK (8), F_SETLKW (9), F_SETLKWTIMEOUT (10)
 // - F_OFD_SETLK (90), F_OFD_SETLKW (91), F_OFD_GETLK (92), F_OFD_SETLKWTIMEOUT (93)
 // - Invalid lock type handling (EINVAL on valid fd, EBADF on invalid fd)
-// - Timed lock timespec validation (negative sec/nsec, nsec >= 1e9 -> EINVAL)
+// - Timed lock XNU semantics (attempts acquisition before consulting timeout)
 // - EFAULT propagation on copy_in/copy_out failure and address-overflow guard
 // - Shared read lock coexistence, exclusive write conflicts, non-overlapping ranges,
 //   unlocking, F_UNLCK queries matching XNU, and cross-process fork() contention.
@@ -171,27 +171,46 @@ static void test_invalid_types_and_faults(int fd) {
   check(r.err == d::EFAULT_, "overflowing timed lock arg returns EFAULT");
 }
 
-static void test_timed_lock_timespec_validation(int fd) {
-  const DTimespec bad_cases[] = {
+static void test_timed_lock_xnu_semantics(const char* path) {
+  int fd1 = open(path, O_RDWR);
+  int fd2 = open(path, O_RDWR);
+  check(fd1 >= 0 && fd2 >= 0, "opened fds for timed lock XNU semantics test");
+
+  // XNU attempts acquisition before consulting the timeout, so an uncontended lock
+  // succeeds even when the timespec has negative or out-of-range fields.
+  const DTimespec unusual[] = {
       {-1, 0},
-      {-5, 500000000},
       {0, -1},
-      {1, -100},
       {0, 1000000000},
-      {2, 1500000000},
   };
   const int cmds[] = {kCmdSetLkWTimeout, kCmdOfdSetLkWTimeout};
   for (int cmd : cmds) {
-    for (size_t i = 0; i < sizeof bad_cases / sizeof bad_cases[0]; ++i) {
-      DFlockTimeout ft{{0, 16, 0, kWrLck, SEEK_SET}, bad_cases[i]};
-      auto r = trap::do_fcntl_lock(fd, cmd, addr_of(&ft));
+    for (size_t i = 0; i < sizeof unusual / sizeof unusual[0]; ++i) {
+      const int64_t off = 192 + static_cast<int64_t>(i) * 8;
+      DFlockTimeout ft{{off, 4, 0, kWrLck, SEEK_SET}, unusual[i]};
+      auto r = trap::do_fcntl_lock(fd1, cmd, addr_of(&ft));
       char msg[96];
-      snprintf(msg, sizeof msg, "cmd %d rejects invalid timespec (%lld, %lld) with EINVAL",
-               cmd, static_cast<long long>(bad_cases[i].sec),
-               static_cast<long long>(bad_cases[i].nsec));
-      check(r.err == d::EINVAL_, msg);
+      snprintf(msg, sizeof msg, "cmd %d acquires uncontended lock with timespec (%lld, %lld)",
+               cmd, static_cast<long long>(unusual[i].sec),
+               static_cast<long long>(unusual[i].nsec));
+      check(r.err == 0, msg);
+      DFlock un{off, 4, 0, kUnLck, SEEK_SET};
+      trap::do_fcntl_lock(fd1, cmd == kCmdSetLkWTimeout ? kCmdSetLk : kCmdOfdSetLk, addr_of(&un));
     }
   }
+
+  // Contended OFD lock with negative timeout expires immediately with ETIMEDOUT.
+  DFlock hold{192, 16, 0, kWrLck, SEEK_SET};
+  check(trap::do_fcntl_lock(fd1, kCmdOfdSetLk, addr_of(&hold)).err == 0,
+        "fd1 holds OFD write lock for negative timeout test");
+  DFlockTimeout neg{{192, 16, 0, kWrLck, SEEK_SET}, {-1, 0}};
+  check(trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&neg)).err == d::ETIMEDOUT_,
+        "contended F_OFD_SETLKWTIMEOUT with negative timeout returns ETIMEDOUT");
+  DFlock un{192, 16, 0, kUnLck, SEEK_SET};
+  trap::do_fcntl_lock(fd1, kCmdOfdSetLk, addr_of(&un));
+
+  close(fd1);
+  close(fd2);
 }
 
 static void test_ofd_lock_semantics(const char* path) {
@@ -306,9 +325,9 @@ int main() {
   int fd = make_temp_file(path, sizeof path);
 
   test_invalid_types_and_faults(fd);
-  test_timed_lock_timespec_validation(fd);
   close(fd);
 
+  test_timed_lock_xnu_semantics(path);
   test_ofd_lock_semantics(path);
   test_posix_fork_contention(path);
 
