@@ -182,6 +182,7 @@ class MainTest(unittest.TestCase):
         dev = self.write("dev.txt", "t | a | 2 | explained\n")
         proc = self.run_cli("--all", "--deviations", dev, self.root / "expected", self.root / "got", "t")
         self.assertEqual(proc.returncode, 1)  # the deviation is stale because got matched XNU
+        self.assertNotIn("no such test", proc.stdout)
         self.assertIn("listed as a deviation", proc.stdout)
 
     def test_kernel_name_in_message(self):
