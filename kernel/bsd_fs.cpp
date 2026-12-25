@@ -13,6 +13,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/statfs.h>
 #include <sys/time.h>
 #include <sys/xattr.h>
@@ -2601,6 +2602,35 @@ int sem_host_path(const char* nm, char* hp, size_t cap) {
 }
 }  // namespace
 
+// mknod/mknodat: a FIFO, socket or ordinary file is made on the guest's host path; a
+// character or block node is only made for the superuser, with Darwin's dev_t split into
+// the host's major and minor numbers. XNU refuses other file types and so does this.
+Sys make_node(const char* guest_path, int64_t dirfd, uint32_t mode, uint32_t dev) {
+  const uint32_t type = mode & S_IFMT;
+  if (type != S_IFIFO && type != S_IFREG && type != S_IFSOCK && type != S_IFCHR &&
+      type != S_IFBLK) {
+    return Sys::fail(d::EINVAL_);
+  }
+  if ((type == S_IFCHR || type == S_IFBLK) && proc::cred().euid) return Sys::fail(d::EPERM_);
+  char hp[path::kMax];
+  int e = at_path(dirfd, guest_path, false, hp);
+  if (e) return Sys::fail(e);
+  if (sandbox::host_path_denied(hp, true)) return Sys::fail(d::EPERM_);
+  VolumePlaces places(hp);
+  if (d::is_read_only_host_path(hp)) return Sys::fail(d::EROFS_);
+  const uint32_t perm = mode & 07777;
+  dev_t host_dev = 0;
+  if (type == S_IFCHR || type == S_IFBLK) {
+    // Darwin's dev_t packs major in the top byte and the low 24 bits are the minor.
+    host_dev = makedev((dev >> 24) & 0xff, dev & 0xffffff);
+  }
+  if (mknod(hp, static_cast<mode_t>(type | perm | 0700), host_dev) != 0)
+    return Sys::fail(d::err(errno));
+  if ((perm & 0700) != 0700) d::set_guest_mode(hp, -1, perm);
+  d::set_owner(hp, -1, proc::cred().euid, proc::cred().egid, true, true);
+  return Sys::ok();
+}
+
 Sys named_sem_open(const char* nm, int oflag, uint32_t value) {
   char hp[path::kMax];
   if (int e = sem_host_path(nm, hp, sizeof hp)) return Sys::fail(e);
@@ -3239,6 +3269,13 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
     case B_umask: case B_umask_extended:
       *out = Sys::ok(umask(static_cast<mode_t>(a[0])));
       return true;
+    case B_mknod: case B_mknodat: {
+      const bool isat = n == B_mknodat;
+      if ((e = copy_in_path(a[isat ? 1 : 0], gpath))) { *out = Sys::fail(e); return true; }
+      *out = make_node(gpath, isat ? static_cast<int64_t>(a[0]) : d::AT_FDCWD_,
+                       static_cast<uint32_t>(a[isat ? 2 : 1]), static_cast<uint32_t>(a[isat ? 3 : 2]));
+      return true;
+    }
     case B_mkfifo: case B_mkfifo_extended: case B_mkfifoat: {
       const bool isat = n == B_mkfifoat;
       if (n == B_mkfifo_extended && (e = copy_in_filesec(a[4]))) { *out = Sys::fail(e); return true; }

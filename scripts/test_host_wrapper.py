@@ -109,6 +109,7 @@ EXPECTED_HOST_ORDER = [
     "procpathtest",
     "fchmodexttest",
     "semopentest",
+    "mknodtest",
     "displayrefreshtest",
     "displaygatetest",
     "displayeventstest",
