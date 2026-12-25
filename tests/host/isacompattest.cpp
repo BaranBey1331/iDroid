@@ -332,7 +332,7 @@ static void test_frintts(uint32_t* slot) {
     ucontext_t uc{};
     auto* fp = attach_fp(uc);
     fp->vregs[1] = d_bits(in);
-    fp->vregs[0] = ~0ull;
+    fp->vregs[0] = ~static_cast<__uint128_t>(0);
     fp->fpcr = fpcr;
     const uint64_t pc0 = reinterpret_cast<uint64_t>(slot);
     if (!run_insn(slot, uc, enc_frintts(true, wide, exact, 0, 1))) return false;
@@ -346,7 +346,7 @@ static void test_frintts(uint32_t* slot) {
     ucontext_t uc{};
     auto* fp = attach_fp(uc);
     fp->vregs[1] = f_bits(in);
-    fp->vregs[0] = ~0ull;
+    fp->vregs[0] = ~static_cast<__uint128_t>(0);
     fp->fpcr = fpcr;
     const uint64_t pc0 = reinterpret_cast<uint64_t>(slot);
     if (!run_insn(slot, uc, enc_frintts(false, wide, exact, 0, 1))) return false;
@@ -488,7 +488,8 @@ static void test_dit_sb_and_counters(uint32_t* slot) {
   check(run_insn(slot, uc, 0xd53b42bfu), "dit: MRS xzr, DIT succeeds");
   check(run_insn(slot, uc, 0xd51b42a5u), "dit: MSR DIT, x5 succeeds");
   check(run_insn(slot, uc, 0xd503415fu), "dit: MSR DIT, #1 succeeds");
-  check(run_insn(slot, uc, 0xd50330ffu), "sb: SB advances PC");
+  const uint64_t sb_pc0 = reinterpret_cast<uint64_t>(slot);
+  check(run_insn(slot, uc, 0xd50330ffu) && uc.uc_mcontext.pc == sb_pc0 + 4, "sb: SB advances PC");
 
   uint64_t host_freq = 0;
   asm volatile("mrs %0, cntfrq_el0" : "=r"(host_freq));
@@ -526,9 +527,16 @@ static void test_pacga(uint32_t* slot) {
 
   isa_compat::set_pacga_stubs(true);
   check(isa_compat::pacga_stubs(), "pacga: pacga_stubs true when enabled");
+  set_hwcaps(HWCAP_PACG, 0);
+  isa_compat::set_soft_pacga(false);
+  check(!isa_compat::emulates_generic_pac() && !isa_compat::pacga_stubs(),
+        "pacga: pacga_stubs false when PACG present and soft_pacga off");
   isa_compat::set_soft_pacga(true);
+  check(isa_compat::pacga_stubs(), "pacga: set_soft_pacga(true) enables pacga_stubs");
   isa_compat::set_pacga_stubs(false);
   check(!isa_compat::pacga_stubs(), "pacga: pacga_stubs false when stubs disabled");
+  set_hwcaps(0, 0);
+  isa_compat::set_soft_pacga(false);
 }
 
 static void test_ldapr(uint32_t* slot, uint8_t* guest) {
