@@ -2601,6 +2601,27 @@ int sem_host_path(const char* nm, char* hp, size_t cap) {
 }
 }  // namespace
 
+// exchangedata(path1, path2, flags): swap two paths atomically. Linux's renameat2 with
+// RENAME_EXCHANGE has the same all-or-nothing semantics; XNU accepts only flags == 0.
+Sys exchangedata(const char* guest_a, const char* guest_b, uint32_t flags) {
+  if (flags) return Sys::fail(d::EINVAL_);
+  char hpa[path::kMax], hpb[path::kMax];
+  int e = path::resolve(guest_a, false, hpa);
+  if (e) return Sys::fail(e);
+  e = path::resolve(guest_b, false, hpb);
+  if (e) return Sys::fail(e);
+  if (sandbox::host_path_denied(hpa, true) || sandbox::host_path_denied(hpb, true))
+    return Sys::fail(d::EPERM_);
+  VolumePlaces places(hpa);
+  VolumePlaces places_b(hpb);
+  if (d::is_read_only_host_path(hpa) || d::is_read_only_host_path(hpb))
+    return Sys::fail(d::EROFS_);
+  if (holds_fold_mount(hpa) || holds_fold_mount(hpb)) return Sys::fail(d::EBUSY_);
+  if (syscall(SYS_renameat2, AT_FDCWD, hpa, AT_FDCWD, hpb, RENAME_EXCHANGE) != 0)
+    return Sys::fail(d::err(errno));
+  return Sys::ok();
+}
+
 Sys named_sem_open(const char* nm, int oflag, uint32_t value) {
   char hp[path::kMax];
   if (int e = sem_host_path(nm, hp, sizeof hp)) return Sys::fail(e);
@@ -2763,6 +2784,13 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       *out = rmd ? host(rmdir(hp)) : unlink_file(hp);
       // A directory is not unlinked: XNU says EPERM of it, where Linux says EISDIR.
       if (!rmd && out->err == d::EISDIR_) *out = Sys::fail(d::EPERM_);
+      return true;
+    }
+    case B_exchangedata: {
+      if ((e = copy_in_path(a[0], gpath))) { *out = Sys::fail(e); return true; }
+      char second[path::kMax];
+      if ((e = copy_in_path(a[1], second))) { *out = Sys::fail(e); return true; }
+      *out = exchangedata(gpath, second, static_cast<uint32_t>(a[2]));
       return true;
     }
     case B_rename: case B_renameat: case B_renameatx_np: {
