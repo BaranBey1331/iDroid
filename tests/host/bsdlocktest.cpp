@@ -204,8 +204,10 @@ static void test_timed_lock_xnu_semantics(const char* path) {
   check(trap::do_fcntl_lock(fd1, kCmdOfdSetLk, addr_of(&hold)).err == 0,
         "fd1 holds OFD write lock for negative timeout test");
   DFlockTimeout neg{{192, 16, 0, kWrLck, SEEK_SET}, {-1, 0}};
-  check(trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&neg)).err == d::ETIMEDOUT_,
-        "contended F_OFD_SETLKWTIMEOUT with negative timeout returns ETIMEDOUT");
+  const int before_neg = g_blocking_entries;
+  check(trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&neg)).err == d::ETIMEDOUT_ &&
+            g_blocking_entries == before_neg,
+        "contended F_OFD_SETLKWTIMEOUT with negative timeout returns ETIMEDOUT without sleeping");
   DFlock un{192, 16, 0, kUnLck, SEEK_SET};
   trap::do_fcntl_lock(fd1, kCmdOfdSetLk, addr_of(&un));
 
