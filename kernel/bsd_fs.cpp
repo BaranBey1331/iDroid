@@ -2602,13 +2602,12 @@ int sem_host_path(const char* nm, char* hp, size_t cap) {
 }
 }  // namespace
 
-// mknod/mknodat: a FIFO, socket or ordinary file is made on the guest's host path; a
-// character or block node is only made for the superuser, with Darwin's dev_t split into
-// the host's major and minor numbers. XNU refuses other file types and so does this.
+// mknod/mknodat: FIFOs are allowed for any user (via mkfifo); character and block nodes
+// require the superuser, with Darwin's dev_t split into the host's major and minor numbers.
+// Matches XNU: S_IFSOCK and other file types return EINVAL, and the process umask applies.
 Sys make_node(const char* guest_path, int64_t dirfd, uint32_t mode, uint32_t dev) {
   const uint32_t type = mode & S_IFMT;
-  if (type != S_IFIFO && type != S_IFREG && type != S_IFSOCK && type != S_IFCHR &&
-      type != S_IFBLK) {
+  if (type != S_IFIFO && type != S_IFCHR && type != S_IFBLK) {
     return Sys::fail(d::EINVAL_);
   }
   if ((type == S_IFCHR || type == S_IFBLK) && proc::cred().euid) return Sys::fail(d::EPERM_);
@@ -2619,14 +2618,15 @@ Sys make_node(const char* guest_path, int64_t dirfd, uint32_t mode, uint32_t dev
   VolumePlaces places(hp);
   if (d::is_read_only_host_path(hp)) return Sys::fail(d::EROFS_);
   const uint32_t perm = mode & 07777;
-  dev_t host_dev = 0;
-  if (type == S_IFCHR || type == S_IFBLK) {
-    // Darwin's dev_t packs major in the top byte and the low 24 bits are the minor.
-    host_dev = makedev((dev >> 24) & 0xff, dev & 0xffffff);
+  if (type == S_IFIFO) {
+    if (mkfifo(hp, static_cast<mode_t>(perm)) != 0) return Sys::fail(d::err(errno));
+    d::set_owner(hp, -1, proc::cred().euid, proc::cred().egid, true, true);
+    return Sys::ok();
   }
-  if (mknod(hp, static_cast<mode_t>(type | perm | 0700), host_dev) != 0)
+  // Darwin's dev_t packs major in the top byte and the low 24 bits are the minor.
+  const dev_t host_dev = makedev((dev >> 24) & 0xff, dev & 0xffffff);
+  if (mknod(hp, static_cast<mode_t>(type | perm), host_dev) != 0)
     return Sys::fail(d::err(errno));
-  if ((perm & 0700) != 0700) d::set_guest_mode(hp, -1, perm);
   d::set_owner(hp, -1, proc::cred().euid, proc::cred().egid, true, true);
   return Sys::ok();
 }

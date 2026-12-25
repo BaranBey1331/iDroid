@@ -99,10 +99,19 @@ int main() {
   check(make_node("/fifo", darwin::AT_FDCWD_, S_IFIFO | 0600, 0).err == darwin::EEXIST_,
         "creating the same node again is EEXIST");
 
-  check(make_node("/regular", darwin::AT_FDCWD_, S_IFREG | 0600, 0).err == 0,
-        "mknod makes a regular file");
-  snprintf(host, sizeof host, "%s/regular", dir);
-  check(stat(host, &st) == 0 && S_ISREG(st.st_mode), "the host node is a regular file");
+  check(make_node("/sock", darwin::AT_FDCWD_, S_IFSOCK | 0600, 0).err == darwin::EINVAL_,
+        "mknod with S_IFSOCK is EINVAL");
+  check(make_node("/regular", darwin::AT_FDCWD_, S_IFREG | 0600, 0).err == darwin::EINVAL_,
+        "mknod with S_IFREG is EINVAL");
+
+  // Verify process umask is preserved on FIFO creation.
+  const mode_t old_umask = umask(0077);
+  check(make_node("/maskedfifo", darwin::AT_FDCWD_, S_IFIFO | 0666, 0).err == 0,
+        "mknod FIFO respects umask");
+  snprintf(host, sizeof host, "%s/maskedfifo", dir);
+  check(stat(host, &st) == 0 && (st.st_mode & 0777) == 0600,
+        "FIFO permissions reflect umask 0077");
+  umask(old_umask);
 
   check(make_node("/badtype", darwin::AT_FDCWD_, 0777, 0).err == darwin::EINVAL_,
         "a mode with no file type is EINVAL");
@@ -117,6 +126,12 @@ int main() {
   check(make_node("/userfifo", darwin::AT_FDCWD_, S_IFIFO | 0600, 0).err == 0,
         "an ordinary user can still make a FIFO");
   check(proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone) == 0, "back to root");
+
+  for (const char* name : {"fifo", "maskedfifo", "userfifo"}) {
+    snprintf(host, sizeof host, "%s/%s", dir, name);
+    unlink(host);
+  }
+  rmdir(dir);
 
   if (failures) {
     printf("%d checks failed\n", failures);
