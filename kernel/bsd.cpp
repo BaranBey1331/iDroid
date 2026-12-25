@@ -3682,6 +3682,9 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         return Sys::fail(d::EFAULT_);
       return Sys::ok();
     }
+    case B_freadlink:
+      *out = freadlink(static_cast<int>(a[0]), a[1], static_cast<size_t>(a[2]));
+      return true;
     case B_readlink: case B_readlinkat: {
       char hp[path::kMax];
       int e;
