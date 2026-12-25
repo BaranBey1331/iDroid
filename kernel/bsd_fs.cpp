@@ -2601,29 +2601,17 @@ int sem_host_path(const char* nm, char* hp, size_t cap) {
 }
 }  // namespace
 
-// freadlink: the target of the link an O_SYMLINK descriptor holds. The host returns the
-// stored target text unchanged; on a host without readlinkat(fd, "") it falls back to the
-// guest path of the descriptor and a no-follow lookup.
+// freadlink: the target of the link an O_SYMLINK descriptor holds. Validate the open
+// descriptor with fstat first so non-link descriptors return EINVAL (Linux readlinkat
+// with an empty path returns ENOENT on regular files) and read directly from the fd.
 Sys freadlink(int fd, uint64_t buf, size_t cap) {
   if (cap == 0) return Sys::fail(d::EINVAL_);
+  struct stat fd_st{};
+  if (fstat(fd, &fd_st) != 0) return Sys::fail(d::err(errno));
+  if (!S_ISLNK(fd_st.st_mode)) return Sys::fail(d::EINVAL_);
   char target[path::kMax];
   ssize_t n = readlinkat(fd, "", target, sizeof target);
-  if (n < 0) {
-    int saved = errno;
-    // Only fall back to the descriptor's guest path when empty-path readlinkat itself
-    // is unsupported, and confirm dev/ino match the open descriptor before returning it.
-    if (saved == ENOENT || saved == EINVAL || saved == ENOTDIR || saved == EOPNOTSUPP || saved == ENOSYS) {
-      struct stat fd_st{}, path_st{};
-      char g[path::kMax], hp[path::kMax];
-      if (fstat(fd, &fd_st) == 0 && S_ISLNK(fd_st.st_mode) &&
-          fd_guest_path(fd, g) == 0 && path::resolve(g, false, hp) == 0 &&
-          lstat(hp, &path_st) == 0 && path_st.st_dev == fd_st.st_dev && path_st.st_ino == fd_st.st_ino) {
-        n = readlink(hp, target, sizeof target);
-        if (n < 0) saved = errno;
-      }
-    }
-    if (n < 0) return Sys::fail(d::err(saved));
-  }
+  if (n < 0) return Sys::fail(d::err(errno));
   const size_t take = std::min(cap, static_cast<size_t>(n));
   if (take && !copy_out(buf, target, take)) return Sys::fail(d::EFAULT_);
   return Sys::ok(take);
