@@ -31,6 +31,7 @@ PREBUILT_TESTS="
   keventservicetest
   keygrabtest
   locktest
+  logtest
   objectlisttest
   pathtest
   proclifecycle
@@ -124,6 +125,7 @@ HOST_TESTS="
   isacompattest
   rcpc2test
   panelreadtest
+  logtest
   displaysockettest
   regiontest
   akstest
@@ -315,6 +317,7 @@ if [ -x "$CXX" ]; then
   link_test isacompattest  -Wl,--wrap=getauxval tests/host/isacompattest.cpp kernel/isa_compat.cpp kernel/entry.S kernel/pacga.cpp
   link_test rcpc2test      -Wl,--wrap=getauxval tests/host/rcpc2test.cpp kernel/isa_compat.cpp kernel/entry.S kernel/pacga.cpp
   link_test panelreadtest  tests/host/panelreadtest.cpp
+  link_test logtest        tests/host/logtest.cpp "$OBJ/log.o"
   link_test displaysockettest tests/host/displaysockettest.cpp
   link_test regiontest     tests/host/regiontest.cpp
   link_test akstest        tests/host/akstest.cpp
