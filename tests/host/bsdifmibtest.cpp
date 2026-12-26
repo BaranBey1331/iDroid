@@ -163,10 +163,15 @@ static void test_if_mib() {
 
 static void test_net_route_write() {
   int fds[2];
-  check(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0, "created socketpair for route write");
+  const bool sp_ok = socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, fds) == 0;
+  check(sp_ok, "created socketpair for route write");
+  if (!sp_ok) return;
 
   uint8_t pkt[96]{};
-  // Short packet rejected.
+  // Short packet rejected solely by the 92-byte minimum length check.
+  uint16_t short_sz = 91;
+  memcpy(pkt, &short_sz, 2);
+  pkt[2] = 5;  // RTM_VERSION
   check(trap::net_route_write(fds[0], addr_of(pkt), 91).err == d::EINVAL_,
         "net_route_write rejects packet shorter than 92 bytes");
   // Null pointer rejected.
@@ -191,10 +196,10 @@ static void test_net_route_write() {
   int32_t err_in = 123;
   memcpy(pkt + 24, &err_in, 4);
   auto r = trap::net_route_write(fds[0], addr_of(pkt), 96);
-  check(r.err == 0, "net_route_write succeeds on valid route message");
+  check(r.err == 0 && r.v0 == 96, "net_route_write succeeds on valid route message");
 
   uint8_t echo[96]{};
-  ssize_t got = recv(fds[1], echo, sizeof echo, MSG_WAITALL);
+  ssize_t got = recv(fds[1], echo, sizeof echo, MSG_DONTWAIT);
   int32_t pid_out = 0, err_out = -1;
   memcpy(&pid_out, echo + 16, 4);
   memcpy(&err_out, echo + 24, 4);
