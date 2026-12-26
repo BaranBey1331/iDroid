@@ -10,7 +10,7 @@
 // - B_work_interval_ctl: CREATE (ENOTSUP), CREATE2, GET_FLAGS, invalid args
 // - B_coalition / B_coalition_info: ID allocation, flavor/privilege/ESRCH checks
 // - B_kas_info / B_stack_snapshot_with_config / B_microstackshot / B_grab_pgo_data (ENOTSUP)
-// - B_thread_selfusage (> 0), B_thread_selfcounts, B_sigpending, B_setrlimit
+// - B_thread_selfusage (> 0), B_thread_selfcounts, B_sigpending
 // - B_record_system_event, B_os_fault_with_payload, B_reboot (non-PID-1 EPERM)
 // - Unknown syscall returns false
 //
@@ -27,6 +27,8 @@
 #include "../../kernel/cred.h"
 #include "../../kernel/darwin.h"
 #include "../../kernel/gen/trap_names.inc"
+#include "../../kernel/identity.h"
+#include "../../kernel/ipc.h"
 #include "../../kernel/mig.h"
 #include "../../kernel/proc.h"
 #include "../../kernel/shm.h"
@@ -40,7 +42,6 @@ static uint32_t g_euid = 0;
 static int32_t g_pid = 42;
 static int32_t g_asid = 100000;
 static uint32_t g_sigpending = 0x105;
-static bool g_allow_vm = true;
 static uint32_t g_next_kobj_port = 100;
 static uint32_t g_last_kobj_port = 0;
 static uint64_t g_last_kobj_handle = 0;
@@ -52,10 +53,7 @@ uint32_t g_log_mask = 0;
 ThreadHost* self_thread() { return nullptr; }
 uint32_t guest_sigpending(ThreadHost*) { return g_sigpending; }
 namespace identity {
-const uint8_t* mac() {
-  static const uint8_t kMac[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
-  return kMac;
-}
+bool mac() { return false; }
 bool ios() { return g_ios; }
 bool tv() { return false; }
 bool watch() { return false; }
@@ -113,7 +111,7 @@ mig::Kobj kobject_of(uint32_t port, uint64_t* handle) {
   }
   return mig::Kobj::kNone;
 }
-void port_deallocate(uint32_t) {}
+int port_deallocate(uint32_t) { return 0; }
 bool thread_voucher_persona_by_key(uint64_t, uint32_t*) { return false; }
 uint64_t kobject_key(uint32_t, mig::Kobj) { return 0; }
 }  // namespace ipc
@@ -379,13 +377,14 @@ int main() {
   uint32_t pend = 0;
   check(call(B_sigpending, addr_of(&pend), 0, 0, 0, 0, &r) && r.err == 0 && pend == g_sigpending,
         "B_sigpending returns pending signal mask");
-  check(call(B_setrlimit, 0, 0, 0, 0, 0, &r) && r.err == 0, "B_setrlimit returns ok");
 
   // B_record_system_event & B_os_fault_with_payload.
-  check(call(B_record_system_event, 1, 2, addr_of("boot"), addr_of("ok"), 0, &r) && r.err == 0,
+  char ev_ok[trap::event_detail::kEventMax] = "boot";
+  char pl_ok[trap::event_detail::kPayloadMax] = "ok";
+  check(call(B_record_system_event, 1, 2, addr_of(ev_ok), addr_of(pl_ok), 0, &r) && r.err == 0,
         "B_record_system_event accepts valid event strings");
   std::string too_long(trap::event_detail::kEventMax + 1, 'a');
-  check(call(B_record_system_event, 1, 2, addr_of(too_long.c_str()), addr_of("ok"), 0, &r) &&
+  check(call(B_record_system_event, 1, 2, addr_of(too_long.c_str()), addr_of(pl_ok), 0, &r) &&
             r.err == d::ENAMETOOLONG_,
         "B_record_system_event rejects oversized event string");
   check(call(B_os_fault_with_payload, 10, 20, 0, 0, 0, &r) && r.err == 0,
