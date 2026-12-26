@@ -3,7 +3,9 @@
 
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,39 +32,25 @@ class GenLogoTest(unittest.TestCase):
         committed = (ROOT / "assets" / "idroid-boot.svg").read_text(encoding="utf-8")
         self.assertEqual(svg, committed)
 
-    def test_launcher_drawables_are_valid_xml_and_match_committed(self):
-        fg = gen_logo.drawable("in its colours", [
-            gen_logo.stroke(gen_logo.GREEN, gen_logo.ANTENNAE),
-            gen_logo.fill(gen_logo.GREEN, gen_logo.HEAD),
-            gen_logo.fill(gen_logo.WHITE, gen_logo.EYES),
-            gen_logo.fill(gen_logo.GREEN, gen_logo.BODY),
-            gen_logo.fill(gen_logo.GREEN, gen_logo.ARMS),
-            gen_logo.on_belly([
-                gen_logo.fill(gen_logo.WHITE, gen_logo.apple()),
-                gen_logo.fill(gen_logo.WHITE, gen_logo.STALK),
-                gen_logo.fill(gen_logo.WHITE, gen_logo.LEAF),
-            ]),
-        ])
-        mono = gen_logo.drawable("in one colour", [
-            gen_logo.stroke(gen_logo.WHITE, gen_logo.ANTENNAE),
-            gen_logo.fill(gen_logo.WHITE, gen_logo.HEAD + gen_logo.EYES, True),
-            gen_logo.fill(gen_logo.WHITE, gen_logo.ARMS),
-            gen_logo.fill(
-                gen_logo.WHITE,
-                gen_logo.BODY + gen_logo.placed(gen_logo.apple()) +
-                gen_logo.placed(gen_logo.STALK) + gen_logo.placed(gen_logo.LEAF),
-                True,
-            ),
-        ])
-        ET.fromstring(fg)
-        ET.fromstring(mono)
-        self.assertIn("evenOdd", mono)
-        self.assertEqual(
-            fg, (ROOT / "app/res/drawable/ic_launcher_foreground.xml").read_text(encoding="utf-8")
-        )
-        self.assertEqual(
-            mono, (ROOT / "app/res/drawable/ic_launcher_monochrome.xml").read_text(encoding="utf-8")
-        )
+    def test_main_generates_assets_matching_committed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            fake_script = tmp_root / "tools" / "gen_logo.py"
+            fake_script.parent.mkdir(parents=True)
+            (tmp_root / "app" / "res" / "drawable").mkdir(parents=True)
+            with mock.patch.object(gen_logo, "__file__", str(fake_script)):
+                gen_logo.main()
+            for rel in (
+                "assets/idroid-logo.svg",
+                "assets/idroid-boot.svg",
+                "app/res/drawable/ic_launcher_foreground.xml",
+                "app/res/drawable/ic_launcher_monochrome.xml",
+            ):
+                generated = (tmp_root / rel).read_text(encoding="utf-8")
+                ET.fromstring(generated)
+                if rel.endswith("monochrome.xml"):
+                    self.assertIn("evenOdd", generated)
+                self.assertEqual(generated, (ROOT / rel).read_text(encoding="utf-8"), rel)
 
     def test_apple_path_returns_nonempty_closed_subpath(self):
         parts = gen_logo.apple()
