@@ -300,6 +300,7 @@ class HostWrapperTest(unittest.TestCase):
         required = script.split('PREBUILT_TESTS="', 1)[1].split('"', 1)[0].split()
         missing = set(EXPECTED_HOST_ORDER) - set(required)
         self.assertIn("tsdtest", missing)
+        self.assertIn("mknodtest", missing)
         for name in missing:
             (root / "build" / "host" / name).unlink()
         # The workqtest fallback links objects from the caller's temporary directory.

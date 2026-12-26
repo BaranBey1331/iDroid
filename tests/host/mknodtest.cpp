@@ -100,6 +100,10 @@ int main() {
 
   check(make_node("/fifo", darwin::AT_FDCWD_, S_IFIFO | 0600, 0).err == darwin::EEXIST_,
         "creating the same node again is EEXIST");
+  check(make_node("/fifo", darwin::AT_FDCWD_, S_IFREG | 0600, 0).err == darwin::EEXIST_,
+        "S_IFREG over an existing node is EEXIST");
+  check(make_node("/missing/reg", darwin::AT_FDCWD_, S_IFREG | 0600, 0).err == darwin::ENOENT_,
+        "S_IFREG beneath a missing parent is ENOENT");
 
   check(make_node("/sock", darwin::AT_FDCWD_, S_IFSOCK | 0600, 0).err == darwin::EINVAL_,
         "mknod with S_IFSOCK is EINVAL");
@@ -125,6 +129,8 @@ int main() {
   check(proc::assume_identity(1000, 1000) == 0, "assume an ordinary user");
   check(make_node("/devnode2", darwin::AT_FDCWD_, S_IFBLK | 0600, 0x01000002).err == darwin::EPERM_,
         "a non-root user cannot make a device node");
+  check(make_node("/userreg", darwin::AT_FDCWD_, S_IFREG | 0600, 0).err == darwin::EPERM_,
+        "a non-root user requesting S_IFREG gets EPERM");
   check(make_node("/userfifo", darwin::AT_FDCWD_, S_IFIFO | 0600, 0).err == 0,
         "an ordinary user can still make a FIFO");
   check(proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone) == 0, "back to root");
