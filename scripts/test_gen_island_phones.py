@@ -92,7 +92,7 @@ class GenIslandPhonesTest(unittest.TestCase):
         self.assertIn("#pragma once", text)
         self.assertIn("namespace idroid::gen", text)
         self.assertIn("kIslandPhones[", text)
-        self.assertIn("IslandPhone", text)
+        self.assertIn("struct IslandPhone {", text)
 
 
 if __name__ == "__main__":
