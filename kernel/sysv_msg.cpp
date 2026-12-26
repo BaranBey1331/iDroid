@@ -172,8 +172,14 @@ void init() {
 void release(int32_t pid) {
   if (!table || pid <= 0) return;
   shm::Hold h(table->lock);
-  for (auto& w : table->waiters)
-    if (w.used && w.pid == pid) w = {};
+  bool removed_sender = false;
+  for (auto& w : table->waiters) {
+    if (w.used && w.pid == pid) {
+      if (w.sender) removed_sender = true;
+      w = {};
+    }
+  }
+  if (removed_sender) release_resources();
 }
 
 Sys get(int32_t key, int flags) {
