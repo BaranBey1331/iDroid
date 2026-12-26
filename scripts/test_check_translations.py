@@ -89,9 +89,9 @@ class PluralTest(unittest.TestCase):
             check_translations.plural_arguments(self.node([("other", "x"), ("other", "y")]))
 
     def test_unnumbered_plural_arguments_are_rechecked(self):
-        with self.assertRaisesRegex(ValueError, "number each argument"):
+        with self.assertRaisesRegex(ValueError, "one: unsupported format"):
             check_translations.plural_arguments(
-                self.node([("one", "%1$d"), ("other", "%d of %s")])
+                self.node([("one", "100%"), ("other", "%d files")])
             )
 
 
