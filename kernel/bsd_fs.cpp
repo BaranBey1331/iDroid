@@ -2608,16 +2608,15 @@ int sem_host_path(const char* nm, char* hp, size_t cap) {
 // ENOTSUP without modifying either file.
 Sys exchangedata(const char* guest_a, const char* guest_b, uint32_t flags) {
   constexpr uint32_t kFsoptNoFollow = 0x1u;
-  auto trailing_slash = [](const char* p) {
-    const size_t n = p ? strlen(p) : 0;
-    return n > 0 && p[n - 1] == '/';
-  };
-  const bool follow_a = (flags & kFsoptNoFollow) == 0 || trailing_slash(guest_a);
-  const bool follow_b = (flags & kFsoptNoFollow) == 0 || trailing_slash(guest_b);
+  const bool dir_a = path::names_directory(guest_a);
+  const bool dir_b = path::names_directory(guest_b);
+  const bool follow_a = (flags & kFsoptNoFollow) == 0 || dir_a;
+  const bool follow_b = (flags & kFsoptNoFollow) == 0 || dir_b;
   char hpa[path::kMax], hpb[path::kMax];
-  int e = path::resolve(guest_a, follow_a, hpa);
+  char gpa[path::kMax], gpb[path::kMax];
+  int e = path::resolve(guest_a, follow_a, hpa, gpa);
   if (e) return Sys::fail(e);
-  e = path::resolve(guest_b, follow_b, hpb);
+  e = path::resolve(guest_b, follow_b, hpb, gpb);
   if (e) return Sys::fail(e);
   if (sandbox::host_path_denied(hpa, true) || sandbox::host_path_denied(hpb, true))
     return Sys::fail(d::EPERM_);
@@ -2625,23 +2624,28 @@ Sys exchangedata(const char* guest_a, const char* guest_b, uint32_t flags) {
   VolumePlaces places_b(hpb);
   struct stat sta{}, stb{};
   if ((follow_a ? stat(hpa, &sta) : lstat(hpa, &sta)) != 0) return Sys::fail(d::err(errno));
+  if (dir_a && !S_ISDIR(sta.st_mode)) return Sys::fail(d::ENOTDIR_);
   if ((follow_b ? stat(hpb, &stb) : lstat(hpb, &stb)) != 0) return Sys::fail(d::err(errno));
-  if (sta.st_dev != stb.st_dev || crosses_fold_mount(hpa, hpb)) return Sys::fail(d::EXDEV_);
+  if (dir_b && !S_ISDIR(stb.st_mode)) return Sys::fail(d::ENOTDIR_);
+  if (sta.st_dev != stb.st_dev || mount_of(gpa).fsid != mount_of(gpb).fsid ||
+      crosses_fold_mount(hpa, hpb))
+    return Sys::fail(d::EXDEV_);
   if (!S_ISREG(sta.st_mode) || !S_ISREG(stb.st_mode)) return Sys::fail(d::EINVAL_);
   if (sta.st_ino == stb.st_ino) return Sys::fail(d::EINVAL_);
+  // XNU checks read-only mounts before POSIX mode bits (EROFS before EACCES).
+  if (d::is_read_only_host_path(hpa) || d::is_read_only_host_path(hpb))
+    return Sys::fail(d::EROFS_);
   auto check_rw = [](struct stat& st, const char* hp, bool follow) -> bool {
     d::apply_guest_mode(st, hp, -1, follow);
     const auto& cred = proc::cred();
     if (cred.euid == 0) return true;
     unsigned shift = 0;
     if (st.st_uid == cred.euid) shift = 6;
-    else if (st.st_gid == cred.egid) shift = 3;
+    else if (proc::in_group(cred, st.st_gid, cred.egid)) shift = 3;
     return ((st.st_mode >> shift) & 6u) == 6u;
   };
   if (!check_rw(sta, hpa, follow_a) || !check_rw(stb, hpb, follow_b))
     return Sys::fail(d::EACCES_);
-  if (d::is_read_only_host_path(hpa) || d::is_read_only_host_path(hpb))
-    return Sys::fail(d::EROFS_);
   return Sys::fail(d::ENOTSUP_);
 }
 
