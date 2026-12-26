@@ -690,6 +690,13 @@ if [ "$TARGET" = local ] && [ ! -x build/host/semopentest ]; then
     kernel/shm.cpp kernel/counter.cpp kernel/proc.cpp kernel/cred.cpp kernel/commpage.cpp \
     -o build/host/semopentest
 fi
+if [ "$TARGET" = local ] && [ ! -x build/host/mknodtest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    tests/host/mknodtest.cpp kernel/bsd_fs.cpp kernel/path.cpp kernel/darwin.cpp \
+    kernel/shm.cpp kernel/counter.cpp kernel/proc.cpp kernel/cred.cpp kernel/commpage.cpp \
+    -o build/host/mknodtest
+fi
 if [ "$TARGET" = local ] && [ ! -x build/host/displayrefreshtest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
     tests/host/displayrefreshtest.cpp -o build/host/displayrefreshtest
