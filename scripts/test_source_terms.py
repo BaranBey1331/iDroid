@@ -130,8 +130,10 @@ class Terms(unittest.TestCase):
 
 
 class ExtraTermsTest(unittest.TestCase):
-    def test_spdx_only_returns_none(self):
-        self.assertIsNone(source_terms.terms("// SPDX-License-Identifier: MIT\nint x;\n"))
+    def test_spdx_header_skips_notice(self):
+        notice = "// Copyright 2020 Example\n// Permission is hereby granted.\n"
+        self.assertIsNotNone(source_terms.terms(notice))
+        self.assertIsNone(source_terms.terms("// SPDX-License-Identifier: MIT\n" + notice))
 
     def test_same_terms_share_one_key(self):
         a = "// Copyright 2020 A\n// Permission is hereby granted, free of charge.\n"
@@ -166,7 +168,10 @@ class CliTest(unittest.TestCase):
         body = "// Copyright 2020 X\n// Permission is hereby granted.\n"
         a = self.write("src/a.c", body)
         b = self.write("src/b.c", body)
-        c = self.write("src/c.c", "// SPDX-License-Identifier: MIT\n")
+        c = self.write(
+            "src/c.c",
+            "// SPDX-License-Identifier: MIT\n// Copyright 2020 Z\n// Permission is hereby granted.\n",
+        )
         proc = subprocess.run(
             [sys.executable, source_terms.__file__, str(self.root)],
             input=f"{a}\n{b}\n{c}\n",
