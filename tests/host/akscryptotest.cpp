@@ -147,7 +147,9 @@ static void test_aes256_kw_and_kwp() {
   wrapped[5] ^= 0x01;
   check(!c::aes256_kw_unwrap(kek.data(), wrapped.data(), wrapped.size(), unwrapped),
         "AES-256 KW unwrap rejects tampered ciphertext");
-  check(!c::aes256_kw_wrap(kek.data(), kd.data(), 12, wrapped),
+  check(!c::aes256_kw_wrap(kek.data(), kd.data(), 8, wrapped),
+        "AES-256 KW wrap rejects input shorter than 16 bytes");
+  check(!c::aes256_kw_wrap(kek.data(), kd.data(), 20, wrapped),
         "AES-256 KW wrap rejects non-multiple-of-8 length");
 
   // RFC 5649 AES-256 KWP round-trip across single-block and padded multi-block lengths.
