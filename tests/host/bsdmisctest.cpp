@@ -162,6 +162,9 @@ int host_pid_of(int32_t) { return -1; }
 int task_of_pid(int32_t) { return -1; }
 DiskIO disk_io(int) { return {}; }
 bool memory(int, Memory&, bool) { return false; }
+trap::Sys memorystatus_control(uint32_t, int32_t, uint32_t, uint64_t, uint64_t) {
+  return trap::Sys::fail(darwin::ENOTSUP_);
+}
 }  // namespace proc
 namespace trap {
 bool copy_in(void* dst, uint64_t src, size_t n) {
